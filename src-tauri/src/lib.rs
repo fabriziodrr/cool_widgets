@@ -1,9 +1,11 @@
 mod audio;
+mod clipboard;
 mod media;
 mod notifications;
 mod quickshare;
 mod window;
 
+use clipboard::{ClipboardEntry, ClipboardHistoryState};
 use media::{MediaCommand, MediaManagerState, MediaState};
 use serde::Serialize;
 use std::sync::{atomic::Ordering, Arc, Mutex};
@@ -169,6 +171,30 @@ fn open_quick_share_download() {
     quickshare::open_download_page();
 }
 
+#[tauri::command]
+fn get_clipboard_history(state: State<'_, ClipboardHistoryState>) -> Vec<ClipboardEntry> {
+    state.get_items()
+}
+
+#[tauri::command]
+fn clipboard_copy_item(
+    app: AppHandle,
+    state: State<'_, ClipboardHistoryState>,
+    id: u64,
+) -> bool {
+    state.copy_item(&app, id)
+}
+
+#[tauri::command]
+fn clipboard_delete_item(app: AppHandle, state: State<'_, ClipboardHistoryState>, id: u64) {
+    state.delete_item(&app, id);
+}
+
+#[tauri::command]
+fn clipboard_clear_history(app: AppHandle, state: State<'_, ClipboardHistoryState>) {
+    state.clear(&app);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -278,7 +304,18 @@ pub fn run() {
             // 3. Start Windows App Notifications listener (wpndatabase.db + real Windows Shell icons)
             notifications::start_notification_listener(handle.clone());
 
-            // 4. Build System Tray menu
+            // 4. Start Windows Clipboard History watcher
+            let clipboard_state = clipboard::start_clipboard_watcher(handle.clone());
+            app.manage(clipboard_state);
+
+            // 5. Build System Tray menu
+            let clipboard_item = MenuItem::with_id(
+                app,
+                "open_clipboard",
+                "Cronologia appunti",
+                true,
+                None::<&str>,
+            )?;
             let settings_item =
                 MenuItem::with_id(app, "open_settings", "Impostazioni", true, None::<&str>)?;
             let toggle_item =
@@ -352,6 +389,7 @@ pub fn run() {
             let menu = Menu::with_items(
                 app,
                 &[
+                    &clipboard_item,
                     &settings_item,
                     &toggle_item,
                     &sep1,
@@ -378,6 +416,11 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Cool Widgets — Dynamic Island")
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open_clipboard" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-clipboard", ());
+                    }
                     "open_settings" => {
                         tray_overlay.user_hidden.store(false, Ordering::Relaxed);
                         let _ = app.emit("user-hidden-changed", false);
@@ -449,7 +492,11 @@ pub fn run() {
             set_auto_hide_fullscreen,
             trigger_test_notification,
             begin_pill_drag,
-            open_quick_share_download
+            open_quick_share_download,
+            get_clipboard_history,
+            clipboard_copy_item,
+            clipboard_delete_item,
+            clipboard_clear_history
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cool Widgets");
