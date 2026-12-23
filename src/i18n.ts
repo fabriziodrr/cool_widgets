@@ -10,6 +10,7 @@ export interface Translations {
     theme: string;
     themeGlass: string;
     themeSolid: string;
+    clockColor: string;
     position: string;
     posLeft: string;
     posCenter: string;
@@ -17,6 +18,7 @@ export interface Translations {
     notifDuration: string;
     testNotif: string;
     testNotifTitle: string;
+    suppressWinBanners: string;
     autoHideFullscreen: string;
     closeTitle: string;
   };
@@ -74,6 +76,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       theme: "Tema",
       themeGlass: "Glass",
       themeSolid: "Solido",
+      clockColor: "Colore orologio",
       position: "Posizione",
       posLeft: "Sinistra",
       posCenter: "Centro",
@@ -81,6 +84,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       notifDuration: "Durata notifiche",
       testNotif: "Prova",
       testNotifTitle: "Invia notifica di prova",
+      suppressWinBanners: "Nascondi banner Windows",
       autoHideFullscreen: "Nascondi in Fullscreen",
       closeTitle: "Chiudi impostazioni (Esc)",
     },
@@ -137,6 +141,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       theme: "Theme",
       themeGlass: "Glass",
       themeSolid: "Solid",
+      clockColor: "Clock color",
       position: "Position",
       posLeft: "Left",
       posCenter: "Center",
@@ -144,6 +149,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       notifDuration: "Notifications",
       testNotif: "Test",
       testNotifTitle: "Send a test notification",
+      suppressWinBanners: "Hide Windows popups",
       autoHideFullscreen: "Hide in Fullscreen",
       closeTitle: "Close settings (Esc)",
     },

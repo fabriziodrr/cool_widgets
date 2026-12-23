@@ -50,6 +50,7 @@ export interface ClipboardEntry {
 export type PillTheme = "glass" | "solid";
 export type PillPosition = "left" | "center" | "right";
 export type AppLocale = "it" | "en";
+export type ClockColorPreset = "ice" | "emerald" | "amber" | "rose" | "violet" | "mono";
 
 export type IslandMode =
   | "idle"

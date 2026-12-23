@@ -1,18 +1,38 @@
 import React from "react";
-import { Bell, Check, Globe, Layers, MonitorOff, MoveHorizontal, Sparkles } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  Check,
+  Globe,
+  Layers,
+  MonitorOff,
+  MoveHorizontal,
+  Palette,
+  Sparkles,
+} from "lucide-react";
 import { TRANSLATIONS } from "../i18n";
-import { AppLocale, PillPosition, PillTheme } from "../types/media";
+import {
+  AppLocale,
+  ClockColorPreset,
+  PillPosition,
+  PillTheme,
+} from "../types/media";
+import { CLOCK_PALETTE_LIST } from "./PixelClock";
 
 interface SettingsPanelProps {
   locale: AppLocale;
   theme: PillTheme;
+  clockColor: ClockColorPreset;
   position: PillPosition;
   notifDurationSecs: number;
+  suppressWindowsBanners: boolean;
   autoHideFullscreen: boolean;
   onLocaleChange: (next: AppLocale) => void;
   onThemeChange: (next: PillTheme) => void;
+  onClockColorChange: (next: ClockColorPreset) => void;
   onPositionChange: (next: PillPosition) => void;
   onNotifDurationChange: (secs: number) => void;
+  onSuppressWindowsBannersChange: (enabled: boolean) => void;
   onAutoHideChange: (enabled: boolean) => void;
   onTestNotification: () => void;
   onClose: () => void;
@@ -21,13 +41,17 @@ interface SettingsPanelProps {
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   locale,
   theme,
+  clockColor,
   position,
   notifDurationSecs,
+  suppressWindowsBanners,
   autoHideFullscreen,
   onLocaleChange,
   onThemeChange,
+  onClockColorChange,
   onPositionChange,
   onNotifDurationChange,
+  onSuppressWindowsBannersChange,
   onAutoHideChange,
   onTestNotification,
   onClose,
@@ -108,6 +132,26 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
             <div className="settings-row">
               <div className="settings-label-wrap">
+                <Palette size={12} className="settings-row-ico" />
+                <span className="settings-label">{t.clockColor}</span>
+              </div>
+              <div className="color-swatch-row">
+                {CLOCK_PALETTE_LIST.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`color-swatch ${clockColor === p.id ? "active" : ""}`}
+                    style={{ background: p.swatch }}
+                    onClick={() => onClockColorChange(p.id)}
+                    title={p.id}
+                    aria-label={p.id}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label-wrap">
                 <MoveHorizontal size={12} className="settings-row-ico" />
                 <span className="settings-label">{t.position}</span>
               </div>
@@ -168,6 +212,24 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                   {t.testNotif}
                 </button>
               </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label-wrap">
+                <BellOff size={12} className="settings-row-ico" />
+                <span className="settings-label">{t.suppressWinBanners}</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={suppressWindowsBanners}
+                className={`toggle-switch ${suppressWindowsBanners ? "on" : ""}`}
+                onClick={() =>
+                  onSuppressWindowsBannersChange(!suppressWindowsBanners)
+                }
+              >
+                <span className="toggle-thumb" />
+              </button>
             </div>
 
             <div className="settings-row">

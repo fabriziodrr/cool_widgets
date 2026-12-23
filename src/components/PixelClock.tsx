@@ -1,6 +1,68 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AppLocale } from "../types/media";
+import { AppLocale, ClockColorPreset } from "../types/media";
+
+export interface ClockPalette {
+  id: ClockColorPreset;
+  main: string;
+  accent: string;
+  glow: string;
+  swatch: string;
+}
+
+export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
+  ice: {
+    id: "ice",
+    main: "rgba(255, 255, 255, 0.96)",
+    accent: "#7dd3fc",
+    glow: "rgba(125, 211, 252, 0.55)",
+    swatch: "#7dd3fc",
+  },
+  emerald: {
+    id: "emerald",
+    main: "rgba(240, 253, 244, 0.96)",
+    accent: "#34d399",
+    glow: "rgba(52, 211, 153, 0.55)",
+    swatch: "#34d399",
+  },
+  amber: {
+    id: "amber",
+    main: "#fef3c7",
+    accent: "#fb923c",
+    glow: "rgba(251, 146, 60, 0.55)",
+    swatch: "#fb923c",
+  },
+  rose: {
+    id: "rose",
+    main: "rgba(255, 241, 242, 0.96)",
+    accent: "#fb7185",
+    glow: "rgba(251, 113, 133, 0.55)",
+    swatch: "#fb7185",
+  },
+  violet: {
+    id: "violet",
+    main: "rgba(245, 243, 255, 0.96)",
+    accent: "#c084fc",
+    glow: "rgba(192, 132, 252, 0.55)",
+    swatch: "#c084fc",
+  },
+  mono: {
+    id: "mono",
+    main: "rgba(255, 255, 255, 0.96)",
+    accent: "rgba(255, 255, 255, 0.72)",
+    glow: "rgba(255, 255, 255, 0.35)",
+    swatch: "#e5e7eb",
+  },
+};
+
+export const CLOCK_PALETTE_LIST: ClockPalette[] = [
+  CLOCK_PALETTES.ice,
+  CLOCK_PALETTES.emerald,
+  CLOCK_PALETTES.amber,
+  CLOCK_PALETTES.rose,
+  CLOCK_PALETTES.violet,
+  CLOCK_PALETTES.mono,
+];
 
 // Authentic 5x7 dot-matrix bitmap font for digits 0-9
 const DIGIT_5X7: Record<string, string[]> = {
@@ -78,7 +140,7 @@ const PixelDigit: React.FC<PixelDigitProps> = ({
   accent = false,
   pixelSize = 2.0,
 }) => {
-  const gap = 0.65;
+  const gap = pixelSize * 0.32;
   const step = pixelSize + gap;
   const width = 5 * pixelSize + 4 * gap;
   const height = 7 * pixelSize + 6 * gap;
@@ -96,9 +158,9 @@ const PixelDigit: React.FC<PixelDigitProps> = ({
           height={height}
           viewBox={`0 0 ${width} ${height}`}
           className="pixel-digit-svg"
-          initial={{ y: 7, opacity: 0, filter: "blur(1.2px)" }}
+          initial={{ y: 6, opacity: 0, filter: "blur(1px)" }}
           animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
-          exit={{ y: -7, opacity: 0, filter: "blur(1.2px)" }}
+          exit={{ y: -6, opacity: 0, filter: "blur(1px)" }}
           transition={{ type: "spring", stiffness: 520, damping: 32, mass: 0.65 }}
         >
           {matrix.map((row, rIdx) =>
@@ -111,7 +173,7 @@ const PixelDigit: React.FC<PixelDigitProps> = ({
                   y={rIdx * step}
                   width={pixelSize}
                   height={pixelSize}
-                  rx={0.45}
+                  rx={pixelSize * 0.22}
                   className={
                     lit ? (accent ? "px-lit-accent" : "px-lit") : "px-dim"
                   }
@@ -129,7 +191,7 @@ const PixelColon: React.FC<{ pulse: boolean; pixelSize?: number }> = ({
   pulse,
   pixelSize = 2.0,
 }) => {
-  const gap = 0.65;
+  const gap = pixelSize * 0.32;
   const step = pixelSize + gap;
   const height = 7 * pixelSize + 6 * gap;
 
@@ -142,8 +204,8 @@ const PixelColon: React.FC<{ pulse: boolean; pixelSize?: number }> = ({
       animate={{ opacity: pulse ? 0.95 : 0.34 }}
       transition={{ duration: 0.25, ease: "easeInOut" }}
     >
-      <rect x={0} y={2 * step} width={pixelSize} height={pixelSize} rx={0.45} className="px-lit" />
-      <rect x={0} y={4 * step} width={pixelSize} height={pixelSize} rx={0.45} className="px-lit" />
+      <rect x={0} y={2 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.22} className="px-lit" />
+      <rect x={0} y={4 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.22} className="px-lit" />
     </motion.svg>
   );
 };
@@ -207,14 +269,20 @@ const PixelMiniText: React.FC<{
 interface PixelClockProps {
   date: Date;
   locale: AppLocale;
+  colorPreset: ClockColorPreset;
   stacked?: boolean;
+  /** Ultra-compact time-only mode designed to sit cleanly beside Spotify */
+  mini?: boolean;
 }
 
 export const PixelClock: React.FC<PixelClockProps> = ({
   date,
   locale,
+  colorPreset,
   stacked = false,
+  mini = false,
 }) => {
+  const palette = CLOCK_PALETTES[colorPreset] ?? CLOCK_PALETTES.ice;
   const rawHours = date.getHours();
   const is12h = locale === "en";
   const displayHour = is12h ? rawHours % 12 || 12 : rawHours;
@@ -232,32 +300,50 @@ export const PixelClock: React.FC<PixelClockProps> = ({
       ? `${dayStr} ${monthStr} ${date.getDate()}`
       : `${dayStr} ${date.getDate()} ${monthStr}`;
 
+  const pxSize = mini ? 1.45 : 2.0;
+
   return (
-    <div className={`pixel-clock-wrap ${stacked ? "is-stacked" : ""}`}>
+    <div
+      className={`pixel-clock-wrap ${stacked ? "is-stacked" : ""} ${mini ? "is-mini" : ""}`}
+      style={
+        {
+          "--clock-main": palette.main,
+          "--clock-accent": palette.accent,
+          "--clock-glow": palette.glow,
+        } as React.CSSProperties
+      }
+    >
       <div
         className="pixel-time-row"
         aria-label={`${hh}:${mm}:${ss}${is12h ? ` ${ampm}` : ""}`}
       >
-        <PixelDigit value={hh[0]} />
-        <PixelDigit value={hh[1]} />
-        <PixelColon pulse={pulse} />
-        <PixelDigit value={mm[0]} />
-        <PixelDigit value={mm[1]} />
-        <PixelColon pulse={pulse} />
-        <PixelDigit value={ss[0]} accent />
-        <PixelDigit value={ss[1]} accent />
+        <PixelDigit value={hh[0]} pixelSize={pxSize} />
+        <PixelDigit value={hh[1]} pixelSize={pxSize} />
+        <PixelColon pulse={pulse} pixelSize={pxSize} />
+        <PixelDigit value={mm[0]} pixelSize={pxSize} />
+        <PixelDigit value={mm[1]} pixelSize={pxSize} />
+        <PixelColon pulse={pulse} pixelSize={pxSize} />
+        <PixelDigit value={ss[0]} accent pixelSize={pxSize} />
+        <PixelDigit value={ss[1]} accent pixelSize={pxSize} />
         {is12h && (
           <span className="pixel-ampm">
-            <PixelMiniText text={ampm} pixelSize={1.25} className="px-ampm-lit" />
+            <PixelMiniText
+              text={ampm}
+              pixelSize={mini ? 1.0 : 1.25}
+              className="px-ampm-lit"
+            />
           </span>
         )}
       </div>
 
-      {!stacked && <span className="pixel-divider" aria-hidden="true" />}
-
-      <div className="pixel-date-wrap">
-        <PixelMiniText text={dateLabel} pixelSize={stacked ? 1.4 : 1.45} />
-      </div>
+      {!mini && (
+        <>
+          {!stacked && <span className="pixel-divider" aria-hidden="true" />}
+          <div className="pixel-date-wrap">
+            <PixelMiniText text={dateLabel} pixelSize={stacked ? 1.4 : 1.45} />
+          </div>
+        </>
+      )}
     </div>
   );
 };

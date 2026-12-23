@@ -18,6 +18,7 @@ import {
   AppLocale,
   AppNotification,
   ClipboardEntry,
+  ClockColorPreset,
   DEFAULT_MEDIA_STATE,
   IslandMode,
   MediaState,
@@ -36,17 +37,19 @@ const THEME_STORAGE_KEY = "cool-widgets-theme";
 const POSITION_STORAGE_KEY = "cool-widgets-position";
 const NOTIF_DURATION_STORAGE_KEY = "cool-widgets-notif-duration";
 const AUTOHIDE_STORAGE_KEY = "cool-widgets-autohide-fullscreen";
+const SUPPRESS_BANNERS_STORAGE_KEY = "cool-widgets-suppress-win-banners";
 const LOCALE_STORAGE_KEY = "cool-widgets-locale";
+const CLOCK_COLOR_STORAGE_KEY = "cool-widgets-clock-color";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
   idle: { width: 256, height: 36, radius: 19 },
   "idle-hover": { width: 296, height: 56, radius: 22 },
-  compact: { width: 236, height: 38, radius: 20 },
-  announce: { width: 320, height: 48, radius: 24 },
+  compact: { width: 348, height: 38, radius: 20 },
+  announce: { width: 414, height: 50, radius: 25 },
   expanded: { width: 398, height: 172, radius: 28 },
-  notification: { width: 360, height: 70, radius: 24 },
+  notification: { width: 366, height: 72, radius: 24 },
   quickshare: { width: 344, height: 86, radius: 26 },
-  settings: { width: 402, height: 308, radius: 24 },
+  settings: { width: 404, height: 364, radius: 24 },
   clipboard: { width: 396, height: 256, radius: 24 },
 };
 
@@ -89,6 +92,20 @@ export const DynamicIsland: React.FC = () => {
     return saved === "solid" ? "solid" : "glass";
   });
 
+  const [clockColor, setClockColor] = useState<ClockColorPreset>(() => {
+    const saved = window.localStorage.getItem(CLOCK_COLOR_STORAGE_KEY);
+    if (
+      saved === "emerald" ||
+      saved === "amber" ||
+      saved === "rose" ||
+      saved === "violet" ||
+      saved === "mono"
+    ) {
+      return saved;
+    }
+    return "ice";
+  });
+
   const [position, setPosition] = useState<PillPosition>(() => {
     const saved = window.localStorage.getItem(POSITION_STORAGE_KEY);
     if (saved === "left" || saved === "right") return saved;
@@ -99,6 +116,11 @@ export const DynamicIsland: React.FC = () => {
     const raw = Number(window.localStorage.getItem(NOTIF_DURATION_STORAGE_KEY));
     if (Number.isFinite(raw) && raw >= 2 && raw <= 12) return Math.round(raw);
     return 4;
+  });
+
+  const [suppressWindowsBanners, setSuppressWindowsBanners] = useState<boolean>(() => {
+    const saved = window.localStorage.getItem(SUPPRESS_BANNERS_STORAGE_KEY);
+    return saved === "false" ? false : true;
   });
 
   const [autoHideFullscreen, setAutoHideFullscreen] = useState<boolean>(() => {
@@ -152,6 +174,17 @@ export const DynamicIsland: React.FC = () => {
     }
   }, []);
 
+  const applyClockColor = useCallback((next: ClockColorPreset) => {
+    setClockColor(next);
+    window.localStorage.setItem(CLOCK_COLOR_STORAGE_KEY, next);
+  }, []);
+
+  const applySuppressBanners = useCallback((enabled: boolean) => {
+    setSuppressWindowsBanners(enabled);
+    window.localStorage.setItem(SUPPRESS_BANNERS_STORAGE_KEY, String(enabled));
+    invoke("set_suppress_windows_banners", { enabled }).catch(() => {});
+  }, []);
+
   const applyPosition = useCallback(
     (next: PillPosition, syncBackend = true, animate = true) => {
       setPosition(next);
@@ -193,6 +226,12 @@ export const DynamicIsland: React.FC = () => {
     const savedAutoHide = window.localStorage.getItem(AUTOHIDE_STORAGE_KEY);
     const initialAutoHide = savedAutoHide === "false" ? false : true;
     invoke("set_auto_hide_fullscreen", { enabled: initialAutoHide }).catch(
+      () => {}
+    );
+
+    const savedSuppress = window.localStorage.getItem(SUPPRESS_BANNERS_STORAGE_KEY);
+    const initialSuppress = savedSuppress === "false" ? false : true;
+    invoke("set_suppress_windows_banners", { enabled: initialSuppress }).catch(
       () => {}
     );
   }, []);
@@ -489,10 +528,14 @@ export const DynamicIsland: React.FC = () => {
   ]);
 
   const baseDims = DIMENSIONS[mode];
-  // Give a bit of extra horizontal room for AM/PM in English idle clock
+  // Give a bit of extra horizontal room for AM/PM in English clock views
   const dims =
-    locale === "en" && (mode === "idle" || mode === "idle-hover")
-      ? { ...baseDims, width: baseDims.width + 20 }
+    locale === "en" &&
+    (mode === "idle" ||
+      mode === "idle-hover" ||
+      mode === "compact" ||
+      mode === "announce")
+      ? { ...baseDims, width: Math.min(444, baseDims.width + 18) }
       : baseDims;
   const hidden = fullscreenHidden || userHidden;
   const t = TRANSLATIONS[locale];
@@ -564,6 +607,8 @@ export const DynamicIsland: React.FC = () => {
       ? Math.max(0, Math.min(100, (elapsedSecs / media.durationSecs) * 100))
       : 0;
 
+  const notifAccent = activeNotif?.accentColor ?? [56, 189, 248];
+
   return (
     <div className={`island-stage align-${position}`}>
       <motion.div
@@ -595,6 +640,7 @@ export const DynamicIsland: React.FC = () => {
           {
             "--accent-rgb": `${r}, ${g}, ${b}`,
             "--accent2-rgb": `${r2}, ${g2}, ${b2}`,
+            "--notif-rgb": `${notifAccent[0]}, ${notifAccent[1]}, ${notifAccent[2]}`,
           } as React.CSSProperties
         }
       >
@@ -740,13 +786,17 @@ export const DynamicIsland: React.FC = () => {
                   <SettingsPanel
                     locale={locale}
                     theme={theme}
+                    clockColor={clockColor}
                     position={position}
                     notifDurationSecs={notifDurationSecs}
+                    suppressWindowsBanners={suppressWindowsBanners}
                     autoHideFullscreen={autoHideFullscreen}
                     onLocaleChange={applyLocale}
                     onThemeChange={(t) => applyTheme(t, true)}
+                    onClockColorChange={applyClockColor}
                     onPositionChange={(p) => applyPosition(p, true, true)}
                     onNotifDurationChange={applyNotifDuration}
+                    onSuppressWindowsBannersChange={applySuppressBanners}
                     onAutoHideChange={(v) => applyAutoHide(v, true)}
                     onTestNotification={() => {
                       setSettingsOpen(false);
@@ -758,17 +808,29 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 4. WINDOWS APP NOTIFICATION VIEW */}
+              {/* 4. WINDOWS APP NOTIFICATION VIEW (ILLUMINATED + ATTENTION SHAKE) */}
               {mode === "notification" && activeNotif && (
                 <motion.div
                   key={`notif-${activeNotif.seq}`}
                   className="view-notification"
-                  initial={{ opacity: 0, y: -5, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.18 }}
+                  initial={{ opacity: 0, scale: 0.94, x: 0 }}
+                  animate={{
+                    opacity: 1,
+                    scale: [0.94, 1.025, 1],
+                    x: [0, -7, 7, -5, 5, -2.5, 2.5, 0],
+                  }}
+                  transition={{
+                    duration: 0.52,
+                    ease: "easeOut",
+                  }}
                 >
+                  <div className="notif-flash-aura" aria-hidden="true" />
                   {activeNotif.contactImageDataUrl ? (
-                    <div className="notif-avatar notif-avatar-native">
+                    <motion.div
+                      className="notif-avatar notif-avatar-native"
+                      animate={{ rotate: [0, -8, 8, -4, 0] }}
+                      transition={{ duration: 0.5 }}
+                    >
                       <img
                         src={activeNotif.contactImageDataUrl}
                         alt={activeNotif.appName}
@@ -789,18 +851,24 @@ export const DynamicIsland: React.FC = () => {
                           />
                         )}
                       </span>
-                    </div>
+                    </motion.div>
                   ) : activeNotif.appIconDataUrl ? (
-                    <div className="notif-avatar notif-avatar-native">
+                    <motion.div
+                      className="notif-avatar notif-avatar-native"
+                      animate={{ rotate: [0, -8, 8, -4, 0] }}
+                      transition={{ duration: 0.5 }}
+                    >
                       <img
                         src={activeNotif.appIconDataUrl}
                         alt={activeNotif.appName}
                         className="notif-app-icon-img"
                       />
-                    </div>
+                    </motion.div>
                   ) : (
-                    <div
+                    <motion.div
                       className="notif-avatar"
+                      animate={{ rotate: [0, -8, 8, -4, 0] }}
+                      transition={{ duration: 0.5 }}
                       style={{
                         background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.2)`,
                         borderColor: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.45)`,
@@ -812,7 +880,7 @@ export const DynamicIsland: React.FC = () => {
                         appName={activeNotif.appName}
                         size={19}
                       />
-                    </div>
+                    </motion.div>
                   )}
 
                   <div className="notif-content">
@@ -852,7 +920,7 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <PixelClock date={now} locale={locale} />
+                  <PixelClock date={now} locale={locale} colorPreset={clockColor} />
                 </motion.div>
               )}
 
@@ -865,7 +933,12 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <PixelClock date={now} locale={locale} stacked />
+                  <PixelClock
+                    date={now}
+                    locale={locale}
+                    colorPreset={clockColor}
+                    stacked
+                  />
 
                   <div className="idle-hover-actions">
                     <button
@@ -900,58 +973,67 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 6. COMPACT SPOTIFY / MEDIA PILL */}
+              {/* 7. COMPACT SPOTIFY + SIDE-BY-SIDE MINI PIXEL CLOCK */}
               {mode === "compact" && (
                 <motion.div
                   key="compact"
                   className="view-compact"
                   initial={{ opacity: 0, scale: 0.94 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <div className="compact-art-wrap">
-                    {media.artworkDataUrl ? (
-                      <motion.img
-                        key={media.trackId}
-                        src={media.artworkDataUrl}
-                        alt={media.title}
-                        className="compact-art"
-                        initial={{ scale: 0.78, opacity: 0 }}
-                        animate={{
-                          scale: media.isPlaying ? 1 : 0.9,
-                          opacity: media.isPlaying ? 1 : 0.72,
-                        }}
-                        transition={{ duration: 0.25 }}
-                      />
-                    ) : (
-                      <div className="compact-art-fallback">
-                        <Music2 size={13} />
-                      </div>
-                    )}
-                    {media.isSpotify && <span className="compact-spotify-dot" />}
+                  <div className="compact-media-side">
+                    <div className="compact-art-wrap">
+                      {media.artworkDataUrl ? (
+                        <motion.img
+                          key={media.trackId}
+                          src={media.artworkDataUrl}
+                          alt={media.title}
+                          className="compact-art"
+                          initial={{ scale: 0.78, opacity: 0 }}
+                          animate={{
+                            scale: media.isPlaying ? 1 : 0.9,
+                            opacity: media.isPlaying ? 1 : 0.72,
+                          }}
+                          transition={{ duration: 0.25 }}
+                        />
+                      ) : (
+                        <div className="compact-art-fallback">
+                          <Music2 size={13} />
+                        </div>
+                      )}
+                      {media.isSpotify && <span className="compact-spotify-dot" />}
+                    </div>
+
+                    <span className="compact-title">{media.title}</span>
+
+                    <AudioVisualizer
+                      levels={levels}
+                      isPlaying={media.isPlaying}
+                      color={media.accentColor}
+                      secondaryColor={media.accentSecondary}
+                      size="sm"
+                    />
                   </div>
 
-                  <span className="compact-title">{media.title}</span>
+                  <span className="compact-clock-divider" aria-hidden="true" />
 
-                  <AudioVisualizer
-                    levels={levels}
-                    isPlaying={media.isPlaying}
-                    color={media.accentColor}
-                    secondaryColor={media.accentSecondary}
-                    size="sm"
+                  <PixelClock
+                    date={now}
+                    locale={locale}
+                    colorPreset={clockColor}
+                    mini
                   />
                 </motion.div>
               )}
 
-              {/* 7. TRACK CHANGE ANNOUNCE */}
+              {/* 8. TRACK CHANGE ANNOUNCE + SIDE-BY-SIDE MINI PIXEL CLOCK */}
               {mode === "announce" && (
                 <motion.div
                   key="announce"
                   className="view-announce"
                   initial={{ opacity: 0, scale: 0.94 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.2 }}
                 >
                   <div className="announce-art-wrap">
@@ -986,6 +1068,15 @@ export const DynamicIsland: React.FC = () => {
                     color={media.accentColor}
                     secondaryColor={media.accentSecondary}
                     size="md"
+                  />
+
+                  <span className="compact-clock-divider" aria-hidden="true" />
+
+                  <PixelClock
+                    date={now}
+                    locale={locale}
+                    colorPreset={clockColor}
+                    mini
                   />
                 </motion.div>
               )}
