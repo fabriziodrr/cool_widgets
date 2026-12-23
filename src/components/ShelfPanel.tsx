@@ -12,6 +12,7 @@ import {
   Image,
   Laptop,
   Music,
+  Radio,
   Share2,
   Trash2,
   X,
@@ -28,6 +29,8 @@ interface ShelfPanelProps {
   onSendQuickShare: (id: number) => void;
   onShareNearby: (id: number) => void;
   onShareAllNearby: () => void;
+  onShareMta: (id: number) => void;
+  onShareAllMta: () => void;
   onRevealFile: (id: number) => void;
   onRemove: (id: number) => void;
   onClear: () => void;
@@ -78,6 +81,8 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
   onSendQuickShare,
   onShareNearby,
   onShareAllNearby,
+  onShareMta,
+  onShareAllMta,
   onRevealFile,
   onRemove,
   onClear,
@@ -160,6 +165,14 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
         <div className="cb-actions">
           {items.length > 1 && (
             <>
+              <button
+                type="button"
+                className="cb-icon-btn"
+                onClick={onShareAllMta}
+                title={t.shareAllMtaTitle}
+              >
+                <Radio size={12} />
+              </button>
               <button
                 type="button"
                 className="cb-icon-btn"
@@ -250,6 +263,17 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
                       <span className="cb-time">
                         {item.isDir ? t.folderLabel : formatSize(item.sizeBytes)}
                       </span>
+                      <button
+                        type="button"
+                        className="cb-row-action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onShareMta(item.id);
+                        }}
+                        title={t.sendMtaTitle}
+                      >
+                        <Radio size={11} />
+                      </button>
                       <button
                         type="button"
                         className="cb-row-action"

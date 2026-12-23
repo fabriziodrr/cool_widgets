@@ -58,6 +58,46 @@ export interface DevPortEntry {
   address: string;
 }
 
+export interface MtaDevice {
+  id: string;
+  bleAddress: number;
+  senderId: string;
+  name: string;
+  brand: string;
+  brandKey: string;
+  supports5ghz: boolean;
+  rssi: number;
+  lastSeenMs: number;
+}
+
+export interface MtaTransferState {
+  status:
+    | "idle"
+    | "preparing"
+    | "starting_ap"
+    | "connecting_ble"
+    | "waiting_accept"
+    | "transferring"
+    | "done"
+    | "rejected"
+    | "error"
+    | "cancelled";
+  deviceName: string;
+  fileCount: number;
+  fileName: string;
+  bytesSent: number;
+  totalBytes: number;
+  progress: number;
+  message: string;
+}
+
+export interface MtaCapabilities {
+  supported: boolean;
+  scanning: boolean;
+  platform: string;
+  note: string;
+}
+
 export interface ClipboardEntry {
   id: number;
   text: string;
@@ -301,7 +341,8 @@ export type IslandMode =
   | "volume"
   | "timer"
   | "shelf"
-  | "ports";
+  | "ports"
+  | "mta";
 
 export const DEFAULT_MEDIA_STATE: MediaState = {
   hasSession: false,

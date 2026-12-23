@@ -11,6 +11,7 @@ import {
   Laptop,
   MoveHorizontal,
   Music2,
+  Radio,
   Settings,
   Share2,
   Terminal,
@@ -33,6 +34,9 @@ import {
   IslandMode,
   LiquidGlassSettings,
   MediaState,
+  MtaCapabilities,
+  MtaDevice,
+  MtaTransferState,
   PillPosition,
   PillTheme,
   PrivacyStatus,
@@ -47,6 +51,7 @@ import { AudioVisualizer } from "./AudioVisualizer";
 import { ClipboardPanel } from "./ClipboardPanel";
 import { DevPortsPanel } from "./DevPortsPanel";
 import { MediaControls } from "./MediaControls";
+import { MtaSharePanel } from "./MtaSharePanel";
 import { PixelClock, PixelCountdown } from "./PixelClock";
 import { PomodoroPanel } from "./PomodoroPanel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -80,6 +85,7 @@ const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: nu
   clipboard: { width: 396, height: 256, radius: 24 },
   shelf: { width: 396, height: 256, radius: 24 },
   ports: { width: 396, height: 256, radius: 24 },
+  mta: { width: 396, height: 268, radius: 24 },
   volume: { width: 286, height: 42, radius: 21 },
   timer: { width: 386, height: 196, radius: 24 },
 };
@@ -237,9 +243,28 @@ export const DynamicIsland: React.FC = () => {
   const [timerOpen, setTimerOpen] = useState(false);
   const [shelfOpen, setShelfOpen] = useState(false);
   const [portsOpen, setPortsOpen] = useState(false);
+  const [mtaOpen, setMtaOpen] = useState(false);
+  const [mtaTargetShelfId, setMtaTargetShelfId] = useState<number | null>(null);
   const [clipboardItems, setClipboardItems] = useState<ClipboardEntry[]>([]);
   const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
   const [devPorts, setDevPorts] = useState<DevPortEntry[]>([]);
+  const [mtaDevices, setMtaDevices] = useState<MtaDevice[]>([]);
+  const [mtaTransfer, setMtaTransfer] = useState<MtaTransferState>({
+    status: "idle",
+    deviceName: "",
+    fileCount: 0,
+    fileName: "",
+    bytesSent: 0,
+    totalBytes: 0,
+    progress: 0,
+    message: "",
+  });
+  const [mtaCaps, setMtaCaps] = useState<MtaCapabilities>({
+    supported: true,
+    scanning: false,
+    platform: "windows",
+    note: "",
+  });
   const [dragPreviewZone, setDragPreviewZone] = useState<PillPosition | null>(null);
 
   // Volume OSD & Privacy indicators
@@ -500,7 +525,7 @@ export const DynamicIsland: React.FC = () => {
 
   // Close open panels with Escape
   useEffect(() => {
-    if (!settingsOpen && !clipboardOpen && !timerOpen && !shelfOpen && !portsOpen) return;
+    if (!settingsOpen && !clipboardOpen && !timerOpen && !shelfOpen && !portsOpen && !mtaOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSettingsOpen(false);
@@ -508,11 +533,13 @@ export const DynamicIsland: React.FC = () => {
         setTimerOpen(false);
         setShelfOpen(false);
         setPortsOpen(false);
+        setMtaOpen(false);
+        setMtaTargetShelfId(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen]);
+  }, [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen, mtaOpen]);
 
   const handlePillPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
@@ -522,7 +549,8 @@ export const DynamicIsland: React.FC = () => {
         clipboardOpen ||
         timerOpen ||
         shelfOpen ||
-        portsOpen
+        portsOpen ||
+        mtaOpen
       )
         return;
       const target = e.target as HTMLElement | null;
@@ -549,7 +577,7 @@ export const DynamicIsland: React.FC = () => {
       window.addEventListener("pointerup", cleanup);
       window.addEventListener("pointercancel", cleanup);
     },
-    [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen]
+    [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen, mtaOpen]
   );
 
   // Dismiss current notification and return to next queued one or initial pill
@@ -712,6 +740,12 @@ export const DynamicIsland: React.FC = () => {
       })
       .catch(() => {});
 
+    invoke<MtaCapabilities>("mta_get_capabilities")
+      .then((caps) => {
+        if (!disposed) setMtaCaps(caps);
+      })
+      .catch(() => {});
+
     register<MediaState>("media-state", handleState);
     register<number[]>("audio-levels", (lvls) => setLevels(lvls));
     register<boolean>("fullscreen-changed", (fs) => setFullscreenHidden(fs));
@@ -766,6 +800,7 @@ export const DynamicIsland: React.FC = () => {
       setTimerOpen(false);
       setShelfOpen(false);
       setPortsOpen(false);
+      setMtaOpen(false);
       setSettingsOpen(true);
     });
     register<void>("open-clipboard", () => {
@@ -773,6 +808,7 @@ export const DynamicIsland: React.FC = () => {
       setTimerOpen(false);
       setShelfOpen(false);
       setPortsOpen(false);
+      setMtaOpen(false);
       setClipboardOpen(true);
     });
     register<void>("toggle-clipboard", () => {
@@ -780,6 +816,7 @@ export const DynamicIsland: React.FC = () => {
       setTimerOpen(false);
       setShelfOpen(false);
       setPortsOpen(false);
+      setMtaOpen(false);
       setClipboardOpen((prev) => !prev);
     });
     register<void>("open-timer", () => {
@@ -787,6 +824,7 @@ export const DynamicIsland: React.FC = () => {
       setClipboardOpen(false);
       setShelfOpen(false);
       setPortsOpen(false);
+      setMtaOpen(false);
       setTimerOpen(true);
     });
     register<void>("open-shelf", () => {
@@ -794,13 +832,24 @@ export const DynamicIsland: React.FC = () => {
       setClipboardOpen(false);
       setTimerOpen(false);
       setPortsOpen(false);
+      setMtaOpen(false);
       setShelfOpen(true);
+    });
+    register<void>("open-mta", () => {
+      setSettingsOpen(false);
+      setClipboardOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
+      setMtaTargetShelfId(null);
+      setMtaOpen(true);
     });
     register<void>("open-ports", () => {
       setSettingsOpen(false);
       setClipboardOpen(false);
       setTimerOpen(false);
       setShelfOpen(false);
+      setMtaOpen(false);
       setPortsOpen(true);
       invoke<DevPortEntry[]>("get_dev_ports")
         .then((p) => setDevPorts(p))
@@ -814,6 +863,12 @@ export const DynamicIsland: React.FC = () => {
     });
     register<DevPortEntry[]>("dev-ports", (ports) => {
       setDevPorts(ports);
+    });
+    register<MtaDevice[]>("mta-devices", (devs) => {
+      setMtaDevices(devs);
+    });
+    register<MtaTransferState>("mta-transfer-state", (st) => {
+      setMtaTransfer(st);
     });
     register<VolumeState>("volume-changed", showVolumeOsd);
     register<PrivacyStatus>("privacy-status", (p) => setPrivacy(p));
@@ -874,9 +929,10 @@ export const DynamicIsland: React.FC = () => {
     return () => window.clearInterval(id);
   }, [media]);
 
-  // Priority order: Drop Zone > Shelf > Dev Ports > Clipboard > Timer > Settings > Volume OSD > Notification > Media > Idle
+  // Priority order: Drop Zone > MTA > Shelf > Dev Ports > Clipboard > Timer > Settings > Volume OSD > Notification > Media > Idle
   const mode: IslandMode = useMemo(() => {
     if (quickShare) return "quickshare";
+    if (mtaOpen) return "mta";
     if (shelfOpen) return "shelf";
     if (portsOpen) return "ports";
     if (clipboardOpen) return "clipboard";
@@ -892,6 +948,7 @@ export const DynamicIsland: React.FC = () => {
     return "compact";
   }, [
     quickShare,
+    mtaOpen,
     shelfOpen,
     portsOpen,
     clipboardOpen,
@@ -1295,6 +1352,16 @@ export const DynamicIsland: React.FC = () => {
                     onShareAllNearby={() => {
                       invoke("shelf_share_all_nearby").catch(() => {});
                     }}
+                    onShareMta={(id) => {
+                      setShelfOpen(false);
+                      setMtaTargetShelfId(id);
+                      setMtaOpen(true);
+                    }}
+                    onShareAllMta={() => {
+                      setShelfOpen(false);
+                      setMtaTargetShelfId(null);
+                      setMtaOpen(true);
+                    }}
                     onRevealFile={(id) => {
                       invoke("shelf_reveal_file", { id }).catch(() => {});
                     }}
@@ -1306,6 +1373,50 @@ export const DynamicIsland: React.FC = () => {
                     }}
                     onClose={() => {
                       setShelfOpen(false);
+                      setHovered(false);
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {/* 1.6 MTA CHINESE ROM SHARE PANEL (Xiaomi / OPPO / vivo / OnePlus / Realme) */}
+              {mode === "mta" && (
+                <motion.div
+                  key="mta"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <MtaSharePanel
+                    locale={locale}
+                    devices={mtaDevices}
+                    transfer={mtaTransfer}
+                    capabilities={mtaCaps}
+                    shelfItems={shelfItems}
+                    targetShelfId={mtaTargetShelfId}
+                    onStartScan={() => {
+                      invoke("mta_start_scan").catch(() => {});
+                    }}
+                    onStopScan={() => {
+                      invoke("mta_stop_scan").catch(() => {});
+                    }}
+                    onSendToDevice={(bleAddress) => {
+                      invoke("mta_send_shelf", {
+                        bleAddress,
+                        shelfId: mtaTargetShelfId,
+                      }).catch(() => {});
+                    }}
+                    onCancelTransfer={() => {
+                      invoke("mta_cancel_transfer").catch(() => {});
+                    }}
+                    onOpenShelf={() => {
+                      setMtaOpen(false);
+                      setShelfOpen(true);
+                    }}
+                    onClose={() => {
+                      setMtaOpen(false);
+                      setMtaTargetShelfId(null);
                       setHovered(false);
                     }}
                   />
@@ -1670,6 +1781,25 @@ export const DynamicIsland: React.FC = () => {
                         setClipboardOpen(false);
                         setTimerOpen(false);
                         setPortsOpen(false);
+                        setShelfOpen(false);
+                        setMtaTargetShelfId(null);
+                        setMtaOpen(true);
+                      }}
+                      title={t.mta.openTitle}
+                    >
+                      <Radio size={13} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="pill-action-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen(false);
+                        setClipboardOpen(false);
+                        setTimerOpen(false);
+                        setPortsOpen(false);
+                        setMtaOpen(false);
                         setShelfOpen(true);
                       }}
                       title={t.shelf.openTitle}
@@ -1931,6 +2061,24 @@ export const DynamicIsland: React.FC = () => {
                             setClipboardOpen(false);
                             setTimerOpen(false);
                             setPortsOpen(false);
+                            setShelfOpen(false);
+                            setMtaTargetShelfId(null);
+                            setMtaOpen(true);
+                          }}
+                          title={t.mta.openTitle}
+                        >
+                          <Radio size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSettingsOpen(false);
+                            setClipboardOpen(false);
+                            setTimerOpen(false);
+                            setPortsOpen(false);
+                            setMtaOpen(false);
                             setShelfOpen(true);
                           }}
                           title={t.shelf.openTitle}

@@ -175,7 +175,9 @@ export interface Translations {
     copied: string;
     sendAndroidTitle: string;
     sendNearbyTitle: string;
+    sendMtaTitle: string;
     shareAllNearbyTitle: string;
+    shareAllMtaTitle: string;
     revealTitle: string;
     removeTitle: string;
     folderLabel: string;
@@ -189,6 +191,20 @@ export interface Translations {
     openBrowserTitle: (port: number) => string;
     killTitle: (name: string) => string;
     killed: string;
+  };
+  mta: {
+    title: string;
+    openTitle: string;
+    closeTitle: string;
+    rescanTitle: string;
+    scanningHint: string;
+    scanningTitle: string;
+    enablePhoneHint: string;
+    noFilesHint: string;
+    filesReady: (n: number) => string;
+    clickToSend: (name: string) => string;
+    send: string;
+    cancel: string;
   };
   misc: {
     now: string;
@@ -375,7 +391,9 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       copied: "Copiato",
       sendAndroidTitle: "Invia ad Android con Quick Share",
       sendNearbyTitle: "Condividi con PC Windows (Nearby Share)",
+      sendMtaTitle: "Invia a Xiaomi / OPPO / vivo (MTA)",
       shareAllNearbyTitle: "Condividi tutti i file con PC vicini",
+      shareAllMtaTitle: "Invia tutti a Xiaomi / OPPO / vivo (MTA)",
       revealTitle: "Mostra nella cartella (RustyFiles / Esplora)",
       removeTitle: "Rimuovi dallo scaffale",
       folderLabel: "Cartella",
@@ -389,6 +407,20 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       openBrowserTitle: (p) => `Apri http://localhost:${p}`,
       killTitle: (n) => `Termina processo (${n})`,
       killed: "Arrestato",
+    },
+    mta: {
+      title: "Mi / OPPO / vivo",
+      openTitle: "ROM Cinesi (Mi Share / OPPO / vivo)",
+      closeTitle: "Chiudi (Esc)",
+      rescanTitle: "Riavvia scansione Bluetooth",
+      scanningHint: "Scansione BLE attiva",
+      scanningTitle: "Ricerca telefoni vicini via BLE…",
+      enablePhoneHint: "Attiva Mi Share, OPPO Share o vivo Share sul telefono",
+      noFilesHint: "Parcheggia file nello Scaffale per inviarli",
+      filesReady: (n) => `${n} file pronti dallo scaffale`,
+      clickToSend: (name) => `Invia a ${name} via Wi-Fi Direct`,
+      send: "Invia",
+      cancel: "Annulla",
     },
     misc: {
       now: "ora",
@@ -574,7 +606,9 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       copied: "Copied",
       sendAndroidTitle: "Send to Android via Quick Share",
       sendNearbyTitle: "Share to nearby Windows PC (Nearby Share)",
+      sendMtaTitle: "Send to Xiaomi / OPPO / vivo (MTA)",
       shareAllNearbyTitle: "Share all files to nearby PC",
+      shareAllMtaTitle: "Send all to Xiaomi / OPPO / vivo (MTA)",
       revealTitle: "Show in folder (RustyFiles / Explorer)",
       removeTitle: "Remove from shelf",
       folderLabel: "Folder",
@@ -588,6 +622,20 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       openBrowserTitle: (p) => `Open http://localhost:${p}`,
       killTitle: (n) => `Stop process (${n})`,
       killed: "Stopped",
+    },
+    mta: {
+      title: "Mi / OPPO / vivo",
+      openTitle: "Chinese ROM Share (Mi / OPPO / vivo)",
+      closeTitle: "Close (Esc)",
+      rescanTitle: "Rescan Bluetooth devices",
+      scanningHint: "BLE scan active",
+      scanningTitle: "Scanning nearby phones via BLE…",
+      enablePhoneHint: "Enable Mi Share, OPPO Share or vivo Share on your phone",
+      noFilesHint: "Park files on File Shelf to send them here",
+      filesReady: (n) => `${n} files ready from Shelf`,
+      clickToSend: (name) => `Send to ${name} via Wi-Fi Direct`,
+      send: "Send",
+      cancel: "Cancel",
     },
     misc: {
       now: "now",
