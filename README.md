@@ -31,6 +31,10 @@ Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweigh
   - Extracts **real native Windows application icons** via Shell (`shell:AppsFolder` + `IShellItemImageFactory`) + contact avatars from toast XML payloads, with **configurable auto-dismiss duration (2s–12s)** and a live countdown hairline.
 - **Built-In Settings Panel (`⚙`)**
   - Open directly from the pill or System Tray to configure **Theme** (`Glass` / `Solid`), **Base Position** (`Left` / `Center` / `Right`), **Notification Duration** (`2s–12s` + instant test button), and **Auto-Hide in Fullscreen** — all persisted automatically.
+- **Animated 5×7 Pixel Matrix Clock & Date (Idle Mode)**
+  - Retro-futuristic glowing dot-matrix pixel clock with live **animated per-digit seconds** (`HH:MM:SS`), pulsing colons, and crisp 3×5 pixel date (`MER 23 DIC`) whenever Spotify isn't playing.
+- **Clipboard Text History (`📋`)**
+  - Native Windows clipboard watcher (`GetClipboardSequenceNumber` + `CF_UNICODETEXT`, 0% idle CPU) storing the last 25 copied text snippets with instant deduplication, search filter, 1-click re-copy, and item deletion.
 - **Instant Drag & Drop to Android via Quick Share**
   - Drag any file(s) from File Explorer or Desktop straight onto the pill bar.
   - Automatically blooms into a **Quick Share** drop zone and launches **Google Quick Share for Windows** directly onto the Android send screen (`--files-from=context-menu`).
@@ -168,6 +172,8 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 - [x] Drag & Drop file sharing via Google Quick Share (Android)
 - [x] Frosted Glass & Solid matte themes
 - [x] Draggable Left / Center / Right snap positioning
+- [x] Animated 5×7 pixel matrix clock with seconds & date
+- [x] Clipboard text history panel with search & 1-click re-copy
 - [ ] System stats mini-widget (CPU / RAM / GPU / Battery)
 - [ ] Volume & Brightness custom glass OSD
 - [ ] Weather & Pomodoro timer modes
