@@ -62,16 +62,17 @@ jobs:
             ## Cool Widgets ${{ github.ref_name }} — Cross-Platform Dynamic Island
 
             ### Included Downloads
-            - **Windows**: `Cool Widgets_*_x64-setup.exe` (NSIS), `Cool Widgets_*_x64_en-US.msi`, `cool-widgets-portable-x64.exe`
-            - **macOS**: `Cool Widgets_*_aarch64.dmg`
+            - **Windows (Installable — Recommended)**: `Cool.Widgets_*_x64-setup.exe` (NSIS in-place upgrade) & `Cool.Widgets_*_x64_en-US.msi`
+            - **Windows (Portable)**: `cool-widgets-portable-x64.exe`
+            - **macOS**: `Cool.Widgets_*_aarch64.dmg`
             - **Linux**: `.deb` & `.AppImage`
 
-            ### Highlights
-            - **Windows Native Nearby Sharing + macOS AirDrop + Linux LocalSend**: 3-zone Drop Zone (**Android Quick Share** | **Nearby PC / AirDrop** | **File Shelf**) + 1-click Nearby Share right from the File Shelf
-            - **Cross-Platform Support**: native backends for **Windows 11**, **macOS** (AppleScript Media, Finder reveal, AirDrop, LaunchAgents, `lsof` Dev Ports, `pbcopy`), and **Linux** (MPRIS2 `playerctl`, PipeWire/PulseAudio Volume, `ss` Dev Ports, Wayland/X11 clipboard, XDG autostart)
-            - **Real WebGL2 Liquid Glass** (powered by `bilalgursen/liquid-glass`) with live desktop refraction, full real-time optical tuning in Settings, plus matte **Solid** theme
-            - **7 Clock Styles** (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), **7 UI Text Fonts** with sticky live preview, **6 color palettes**, and coordinated **Pomodoro / Focus Timer**
-            - **RustyFiles Integration**, **Spotify + WASAPI Visualizer**, **Windows App Notifications**, **Clipboard History (`Alt + V`)**, **Dev Ports Monitor**, **Volume OSD**, and **Privacy Dots**
+            ### What's New in ${{ github.ref_name }}
+            - **Chinese ROM Phone Sharing (Mutual Transmission Alliance / MTA)**: native BLE active discovery + BLE GATT (`0x9955`) + ECDH P-256 / AES-256-CTR + Windows Wi-Fi Direct SoftAP + embedded HTTP/WebSocket transfer server for **Xiaomi (HyperOS/MIUI), OPPO (ColorOS), vivo (OriginOS), OnePlus, Realme, Honor, Meizu & ZTE** — accessible right from the pill, File Shelf, and System Tray
+            - **Windows 11 Nearby Sharing Fix**: dedicated click-through foreground Win32 STA host window so the official Windows Share / Nearby PCs flyout opens reliably every time
+            - **Single-Instance Guard & Clean NSIS Upgrades**: automatically replaces any older running instance on launch (`installMode: currentUser`) so you never end up with duplicate pills
+            - **Cross-Platform Support**: native backends for **Windows 11**, **macOS**, and **Linux** (`.deb` + `.AppImage`)
+            - **WebGL2 Liquid Glass**, **7 Clock Styles**, **7 UI Fonts**, **RustyFiles Integration**, **File Shelf**, **Dev Ports Monitor**, **Clipboard History (`Alt + V`)**, **Pomodoro**, **Spotify + WASAPI Visualizer**, **Volume OSD**, and **Privacy Dots**
           releaseDraft: false
           prerelease: false
 

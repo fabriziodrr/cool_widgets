@@ -37,6 +37,8 @@ Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, na
   - Glowing dot-matrix clock with animated seconds (`24h` in Italian, `12h AM/PM` in English), 3×5 pixel date, and **6 selectable OLED color palettes**.
 - **Built-In Settings Panel (`⚙`)**
   - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Clock Color**, **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
+- **Chinese ROM Phone Sharing (Mutual Transmission Alliance / MTA)**
+  - Native Windows 11 **BLE Active Discovery** (`0x3331` / `0x01XX` / `0xFFFF`) + **BLE GATT (`0x9955`)** + **ECDH P-256 / AES-256-CTR** + **Wi-Fi Direct Autonomous Group Owner** + embedded **HTTP/WebSocket** transfer server for **Xiaomi (HyperOS/MIUI), OPPO (ColorOS), vivo (OriginOS), OnePlus, Realme, Honor, Meizu, and ZTE**.
 - **3-Zone Drop Bar: Quick Share (Android), Nearby PC / AirDrop & File Shelf (`📦`)**
   - Drag any file(s) onto the pill to reveal three side-by-side drop zones: **Android Quick Share** (left), **Windows Nearby Sharing / macOS AirDrop / Linux LocalSend** (center), or **File Shelf** (right).
   - Native Windows 11 Share Sheet via WinRT `IDataTransferManagerInterop` (`ShowShareUIForWindow`), macOS AirDrop via `NSSharingService`, and Linux LocalSend/rquickshare/Warpinator.
@@ -125,9 +127,9 @@ cool_widgets/
 
 Grab the latest pre-built installers for **Windows**, **macOS**, and **Linux** from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
 
-- **Windows**: `Cool Widgets_0.3.0_x64-setup.exe` (NSIS), `Cool Widgets_0.3.0_x64_en-US.msi`, `cool-widgets-portable-x64.exe`
-- **macOS**: `Cool Widgets_0.3.0_aarch64.dmg`
-- **Linux**: `Cool Widgets_0.3.0_amd64.deb` & `Cool Widgets_0.3.0_amd64.AppImage`
+- **Windows**: `Cool Widgets_0.4.0_x64-setup.exe` (NSIS installer — recommended), `Cool Widgets_0.4.0_x64_en-US.msi` (MSI installer), `cool-widgets-portable-x64.exe` (portable)
+- **macOS**: `Cool Widgets_0.4.0_aarch64.dmg`
+- **Linux**: `Cool Widgets_0.4.0_amd64.deb` & `Cool Widgets_0.4.0_amd64.AppImage`
 
 ---
 
@@ -194,7 +196,8 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 - [x] RustyFiles integration (reveal, open, OLE drag-out, DesktopCover support)
 - [x] Native Windows Nearby Sharing (WinRT Share Sheet) & 3-zone Drop Bar
 - [x] Cross-platform native backends & CI builds for macOS & Linux
-- [ ] Experimental Chinese ROM sharing (Xiaomi / OPPO / vivo Mutual Transmission Alliance)
+- [x] Chinese ROM phone sharing (Xiaomi / OPPO / vivo / OnePlus / Realme Mutual Transmission Alliance — BLE GATT + ECDH P-256 + Wi-Fi Direct)
+- [x] Single-instance guard & clean in-place NSIS upgrades
 - [ ] System stats mini-widget (CPU / RAM / GPU / Battery)
 - [ ] Multi-monitor selector & live Weather widget
 
