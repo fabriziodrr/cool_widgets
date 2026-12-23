@@ -468,6 +468,187 @@ fn extract_windows_app_icon(_primary_id: &str) -> Option<String> {
     None
 }
 
+/// Brings an already-open window of the notification's app to the foreground,
+/// or activates/launches it via `explorer.exe shell:AppsFolder\<app_id>`.
+#[cfg(windows)]
+pub fn open_notification_app(app_id: &str, app_name: &str) {
+    let id = app_id.trim();
+    let name = app_name.trim();
+    if id.is_empty() && name.is_empty() {
+        return;
+    }
+
+    // 1. Try focusing an existing visible top-level window matching the app
+    if focus_running_app_window(id, name) {
+        return;
+    }
+
+    // 2. Activate or launch via Windows Shell AppsFolder (works for UWP, MSIX & registered Win32 AUMIDs)
+    if !id.is_empty() && !id.eq_ignore_ascii_case("timer") {
+        let shell_target = format!("shell:AppsFolder\\{}", id);
+        if std::process::Command::new("explorer.exe")
+            .arg(&shell_target)
+            .spawn()
+            .is_ok()
+        {
+            return;
+        }
+    }
+
+    // 3. Fallback: direct exe path if app_id is a file path
+    if PathBuf::from(id).is_file() {
+        let _ = std::process::Command::new(id).spawn();
+    }
+}
+
+#[cfg(not(windows))]
+pub fn open_notification_app(_app_id: &str, _app_name: &str) {}
+
+#[cfg(windows)]
+fn focus_running_app_window(app_id: &str, app_name: &str) -> bool {
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM};
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+        SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    // Build lowercase match needles (exe stem & app display name)
+    let mut needles: Vec<String> = Vec::new();
+    let add_needle = |list: &mut Vec<String>, s: &str| {
+        let cleaned = s
+            .trim()
+            .to_lowercase()
+            .replace("microsoft ", "")
+            .replace("google ", "");
+        if cleaned.len() >= 3 && !list.contains(&cleaned) {
+            list.push(cleaned);
+        }
+    };
+
+    add_needle(&mut needles, app_name);
+    let lower_id = app_id.to_lowercase();
+    if lower_id.contains("antigravity") {
+        add_needle(&mut needles, "antigravity");
+    } else if lower_id.contains("discord") {
+        add_needle(&mut needles, "discord");
+    } else if lower_id.contains("whatsapp") {
+        add_needle(&mut needles, "whatsapp");
+    } else if lower_id.contains("telegram") {
+        add_needle(&mut needles, "telegram");
+    } else if lower_id.contains("chrome") {
+        add_needle(&mut needles, "chrome");
+    } else if lower_id.contains("msedge") || lower_id.contains("edge") {
+        add_needle(&mut needles, "msedge");
+    } else if lower_id.contains("teams") {
+        add_needle(&mut needles, "ms-teams");
+        add_needle(&mut needles, "teams");
+    } else if lower_id.contains("spotify") {
+        add_needle(&mut needles, "spotify");
+    } else if lower_id.contains("vscode") || lower_id.contains("visual studio code") {
+        add_needle(&mut needles, "code");
+    } else if lower_id.contains("slack") {
+        add_needle(&mut needles, "slack");
+    } else if lower_id.contains("outlook") {
+        add_needle(&mut needles, "olk");
+        add_needle(&mut needles, "outlook");
+    }
+
+    if needles.is_empty() {
+        return false;
+    }
+
+    struct SearchCtx {
+        needles: Vec<String>,
+        found: Option<HWND>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut SearchCtx);
+        if !IsWindowVisible(hwnd).as_bool() {
+            return BOOL(1);
+        }
+
+        let mut title_buf = [0u16; 256];
+        let tlen = GetWindowTextW(hwnd, &mut title_buf);
+        if tlen == 0 {
+            return BOOL(1);
+        }
+        let title = String::from_utf16_lossy(&title_buf[..tlen as usize]).to_lowercase();
+        if title == "cool widgets" {
+            return BOOL(1);
+        }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return BOOL(1);
+        }
+
+        let mut exe_stem = String::new();
+        if let Ok(proc_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut path_buf = [0u16; 520];
+            let mut size = path_buf.len() as u32;
+            if QueryFullProcessImageNameW(
+                proc_handle,
+                PROCESS_NAME_FORMAT(0),
+                windows::core::PWSTR(path_buf.as_mut_ptr()),
+                &mut size,
+            )
+            .is_ok()
+                && size > 0
+            {
+                let full = String::from_utf16_lossy(&path_buf[..size as usize]);
+                if let Some(stem) = PathBuf::from(&full)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                {
+                    exe_stem = stem.to_lowercase();
+                }
+            }
+            let _ = CloseHandle(proc_handle);
+        }
+
+        let matched = ctx.needles.iter().any(|n| {
+            (!exe_stem.is_empty() && (exe_stem == *n || exe_stem.contains(n.as_str())))
+                || title.contains(n.as_str())
+        });
+
+        if matched {
+            ctx.found = Some(hwnd);
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    let mut ctx = SearchCtx {
+        needles,
+        found: None,
+    };
+
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_proc),
+            LPARAM(&mut ctx as *mut SearchCtx as isize),
+        );
+
+        if let Some(hwnd) = ctx.found {
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+            }
+            let _ = SetForegroundWindow(hwnd);
+            return true;
+        }
+    }
+
+    false
+}
+
 fn file_change_signature(db: &PathBuf, wal: &PathBuf) -> Option<(u64, u64)> {
     let f = |p: &PathBuf| -> u64 {
         let Ok(m) = std::fs::metadata(p) else {
