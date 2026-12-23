@@ -32,11 +32,30 @@ export interface AppNotification {
 }
 
 export interface QuickShareDragPayload {
-  state: "enter" | "leave" | "sending" | "sent" | "error";
+  state: "enter" | "leave" | "sending" | "sent" | "parked" | "error";
+  target?: "quickshare" | "shelf";
   count: number;
   names: string[];
   message?: string | null;
   installed: boolean;
+}
+
+export interface ShelfItem {
+  id: number;
+  path: string;
+  name: string;
+  ext: string;
+  isDir: boolean;
+  sizeBytes: number;
+  addedAtMs: number;
+}
+
+export interface DevPortEntry {
+  port: number;
+  pid: number;
+  processName: string;
+  label: string;
+  address: string;
 }
 
 export interface ClipboardEntry {
@@ -47,10 +66,23 @@ export interface ClipboardEntry {
   copiedAtMs: number;
 }
 
+export interface VolumeState {
+  level: number;
+  muted: boolean;
+}
+
+export interface PrivacyStatus {
+  micActive: boolean;
+  camActive: boolean;
+  micApp?: string | null;
+  camApp?: string | null;
+}
+
 export type PillTheme = "glass" | "solid";
 export type PillPosition = "left" | "center" | "right";
 export type AppLocale = "it" | "en";
 export type ClockColorPreset = "ice" | "emerald" | "amber" | "rose" | "violet" | "mono";
+export type ClockStyle = "pixel" | "minimal" | "mono";
 
 export type IslandMode =
   | "idle"
@@ -61,7 +93,11 @@ export type IslandMode =
   | "notification"
   | "quickshare"
   | "settings"
-  | "clipboard";
+  | "clipboard"
+  | "volume"
+  | "timer"
+  | "shelf"
+  | "ports";
 
 export const DEFAULT_MEDIA_STATE: MediaState = {
   hasSession: false,

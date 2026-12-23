@@ -1,6 +1,6 @@
 import React from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AppLocale, ClockColorPreset } from "../types/media";
+import { AppLocale, ClockColorPreset, ClockStyle } from "../types/media";
 
 export interface ClockPalette {
   id: ClockColorPreset;
@@ -133,35 +133,43 @@ interface PixelDigitProps {
   value: string;
   accent?: boolean;
   pixelSize?: number;
+  gap?: number;
 }
 
 const PixelDigit: React.FC<PixelDigitProps> = ({
   value,
   accent = false,
   pixelSize = 2.0,
+  gap = 0.5,
 }) => {
-  const gap = pixelSize * 0.32;
   const step = pixelSize + gap;
-  const width = 5 * pixelSize + 4 * gap;
-  const height = 7 * pixelSize + 6 * gap;
+  const rawW = 5 * pixelSize + 4 * gap;
+  const rawH = 7 * pixelSize + 6 * gap;
+  const pad = pixelSize >= 3 ? 3 : 2;
+  const boxW = Math.ceil(rawW + pad * 2);
+  const boxH = Math.ceil(rawH + pad * 2);
   const matrix = DIGIT_5X7[value] ?? DIGIT_5X7["0"];
 
   return (
     <div
       className={`pixel-digit-slot ${accent ? "is-accent" : ""}`}
-      style={{ width: `${width}px`, height: `${height}px` }}
+      style={{
+        width: `${boxW}px`,
+        height: `${boxH}px`,
+        margin: `${-pad}px ${-pad + 0.5}px`,
+      }}
     >
       <AnimatePresence mode="popLayout" initial={false}>
         <motion.svg
           key={value}
-          width={width}
-          height={height}
-          viewBox={`0 0 ${width} ${height}`}
+          width={boxW}
+          height={boxH}
+          viewBox={`${-pad} ${-pad} ${boxW} ${boxH}`}
           className="pixel-digit-svg"
-          initial={{ y: 6, opacity: 0, filter: "blur(1px)" }}
-          animate={{ y: 0, opacity: 1, filter: "blur(0px)" }}
-          exit={{ y: -6, opacity: 0, filter: "blur(1px)" }}
-          transition={{ type: "spring", stiffness: 520, damping: 32, mass: 0.65 }}
+          initial={{ y: 6, opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: -6, opacity: 0 }}
+          transition={{ type: "spring", stiffness: 500, damping: 34, mass: 0.65 }}
         >
           {matrix.map((row, rIdx) =>
             row.split("").map((cell, cIdx) => {
@@ -173,7 +181,7 @@ const PixelDigit: React.FC<PixelDigitProps> = ({
                   y={rIdx * step}
                   width={pixelSize}
                   height={pixelSize}
-                  rx={pixelSize * 0.22}
+                  rx={pixelSize * 0.2}
                   className={
                     lit ? (accent ? "px-lit-accent" : "px-lit") : "px-dim"
                   }
@@ -187,25 +195,29 @@ const PixelDigit: React.FC<PixelDigitProps> = ({
   );
 };
 
-const PixelColon: React.FC<{ pulse: boolean; pixelSize?: number }> = ({
+const PixelColon: React.FC<{ pulse: boolean; pixelSize?: number; gap?: number }> = ({
   pulse,
   pixelSize = 2.0,
+  gap = 0.5,
 }) => {
-  const gap = pixelSize * 0.32;
   const step = pixelSize + gap;
-  const height = 7 * pixelSize + 6 * gap;
+  const rawH = 7 * pixelSize + 6 * gap;
+  const pad = pixelSize >= 3 ? 3 : 2;
+  const boxW = Math.ceil(pixelSize + pad * 2);
+  const boxH = Math.ceil(rawH + pad * 2);
 
   return (
     <motion.svg
-      width={pixelSize}
-      height={height}
-      viewBox={`0 0 ${pixelSize} ${height}`}
+      width={boxW}
+      height={boxH}
+      viewBox={`${-pad} ${-pad} ${boxW} ${boxH}`}
       className="pixel-colon-svg"
+      style={{ margin: `${-pad}px ${-pad + 1}px` }}
       animate={{ opacity: pulse ? 0.95 : 0.34 }}
       transition={{ duration: 0.25, ease: "easeInOut" }}
     >
-      <rect x={0} y={2 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.22} className="px-lit" />
-      <rect x={0} y={4 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.22} className="px-lit" />
+      <rect x={0} y={2 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.2} className="px-lit" />
+      <rect x={0} y={4 * step} width={pixelSize} height={pixelSize} rx={pixelSize * 0.2} className="px-lit" />
     </motion.svg>
   );
 };
@@ -215,10 +227,10 @@ const PixelMiniText: React.FC<{
   pixelSize?: number;
   className?: string;
 }> = ({ text, pixelSize = 1.5, className = "px-date-lit" }) => {
-  const gap = 0.45;
+  const gap = 0.5;
   const step = pixelSize + gap;
-  const charGap = pixelSize * 1.15;
-  const height = 5 * pixelSize + 4 * gap;
+  const charGap = Math.max(1.5, pixelSize * 1.2);
+  const rawH = 5 * pixelSize + 4 * gap;
 
   const chars = text.toUpperCase().split("");
   let cursorX = 0;
@@ -241,13 +253,16 @@ const PixelMiniText: React.FC<{
     cursorX += cols * step - gap + charGap;
   });
 
-  const totalWidth = Math.max(1, cursorX - charGap);
+  const rawW = Math.max(1, cursorX - charGap);
+  const pad = 1;
+  const boxW = Math.ceil(rawW + pad * 2);
+  const boxH = Math.ceil(rawH + pad * 2);
 
   return (
     <svg
-      width={totalWidth}
-      height={height}
-      viewBox={`0 0 ${totalWidth} ${height}`}
+      width={boxW}
+      height={boxH}
+      viewBox={`${-pad} ${-pad} ${boxW} ${boxH}`}
       className="pixel-date-svg"
       aria-label={text}
     >
@@ -258,7 +273,7 @@ const PixelMiniText: React.FC<{
           y={r.y}
           width={pixelSize}
           height={pixelSize}
-          rx={0.3}
+          rx={0.25}
           className={className}
         />
       ))}
@@ -266,10 +281,33 @@ const PixelMiniText: React.FC<{
   );
 };
 
+interface TextFlipDigitProps {
+  value: string;
+  accent?: boolean;
+}
+
+const TextFlipDigit: React.FC<TextFlipDigitProps> = ({ value, accent = false }) => (
+  <span className={`text-digit-slot ${accent ? "is-accent" : ""}`}>
+    <AnimatePresence mode="popLayout" initial={false}>
+      <motion.span
+        key={value}
+        className="text-digit-char"
+        initial={{ y: 6, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: -6, opacity: 0 }}
+        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+      >
+        {value}
+      </motion.span>
+    </AnimatePresence>
+  </span>
+);
+
 interface PixelClockProps {
   date: Date;
   locale: AppLocale;
   colorPreset: ClockColorPreset;
+  clockStyle?: ClockStyle;
   stacked?: boolean;
   /** Ultra-compact time-only mode designed to sit cleanly beside Spotify */
   mini?: boolean;
@@ -279,6 +317,7 @@ export const PixelClock: React.FC<PixelClockProps> = ({
   date,
   locale,
   colorPreset,
+  clockStyle = "pixel",
   stacked = false,
   mini = false,
 }) => {
@@ -300,7 +339,45 @@ export const PixelClock: React.FC<PixelClockProps> = ({
       ? `${dayStr} ${monthStr} ${date.getDate()}`
       : `${dayStr} ${date.getDate()} ${monthStr}`;
 
-  const pxSize = mini ? 1.45 : 2.0;
+  const pxSize = mini ? 1.5 : 2.0;
+  const pxGap = mini ? 0.5 : 0.5;
+
+  if (clockStyle !== "pixel") {
+    return (
+      <div
+        className={`text-clock-wrap style-${clockStyle} ${stacked ? "is-stacked" : ""} ${mini ? "is-mini" : ""}`}
+        style={
+          {
+            "--clock-main": palette.main,
+            "--clock-accent": palette.accent,
+            "--clock-glow": palette.glow,
+          } as React.CSSProperties
+        }
+      >
+        <div
+          className="text-time-row"
+          aria-label={`${hh}:${mm}:${ss}${is12h ? ` ${ampm}` : ""}`}
+        >
+          <TextFlipDigit value={hh[0]} />
+          <TextFlipDigit value={hh[1]} />
+          <span className={`text-colon ${pulse ? "is-lit" : ""}`}>:</span>
+          <TextFlipDigit value={mm[0]} />
+          <TextFlipDigit value={mm[1]} />
+          <span className={`text-colon ${pulse ? "is-lit" : ""}`}>:</span>
+          <TextFlipDigit value={ss[0]} accent />
+          <TextFlipDigit value={ss[1]} accent />
+          {is12h && <span className="text-ampm">{ampm}</span>}
+        </div>
+
+        {!mini && (
+          <>
+            {!stacked && <span className="pixel-divider" aria-hidden="true" />}
+            <span className="text-date-label">{dateLabel}</span>
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div
@@ -317,14 +394,14 @@ export const PixelClock: React.FC<PixelClockProps> = ({
         className="pixel-time-row"
         aria-label={`${hh}:${mm}:${ss}${is12h ? ` ${ampm}` : ""}`}
       >
-        <PixelDigit value={hh[0]} pixelSize={pxSize} />
-        <PixelDigit value={hh[1]} pixelSize={pxSize} />
-        <PixelColon pulse={pulse} pixelSize={pxSize} />
-        <PixelDigit value={mm[0]} pixelSize={pxSize} />
-        <PixelDigit value={mm[1]} pixelSize={pxSize} />
-        <PixelColon pulse={pulse} pixelSize={pxSize} />
-        <PixelDigit value={ss[0]} accent pixelSize={pxSize} />
-        <PixelDigit value={ss[1]} accent pixelSize={pxSize} />
+        <PixelDigit value={hh[0]} pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={hh[1]} pixelSize={pxSize} gap={pxGap} />
+        <PixelColon pulse={pulse} pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={mm[0]} pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={mm[1]} pixelSize={pxSize} gap={pxGap} />
+        <PixelColon pulse={pulse} pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={ss[0]} accent pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={ss[1]} accent pixelSize={pxSize} gap={pxGap} />
         {is12h && (
           <span className="pixel-ampm">
             <PixelMiniText
@@ -344,6 +421,76 @@ export const PixelClock: React.FC<PixelClockProps> = ({
           </div>
         </>
       )}
+    </div>
+  );
+};
+
+interface PixelCountdownProps {
+  seconds: number;
+  colorPreset: ClockColorPreset;
+  clockStyle?: ClockStyle;
+  running: boolean;
+  size?: "hero" | "mini";
+}
+
+export const PixelCountdown: React.FC<PixelCountdownProps> = ({
+  seconds,
+  colorPreset,
+  clockStyle = "pixel",
+  running,
+  size = "hero",
+}) => {
+  const palette = CLOCK_PALETTES[colorPreset] ?? CLOCK_PALETTES.ice;
+  const safe = Math.max(0, Math.floor(seconds));
+  const mm = Math.floor(safe / 60).toString().padStart(2, "0");
+  const ss = (safe % 60).toString().padStart(2, "0");
+  const pulse = running ? safe % 2 === 0 : true;
+  const pxSize = size === "hero" ? 4.0 : 1.5;
+  const pxGap = size === "hero" ? 1.0 : 0.5;
+
+  if (clockStyle !== "pixel") {
+    return (
+      <div
+        className={`text-clock-wrap text-countdown-wrap style-${clockStyle} ${size === "mini" ? "is-mini" : "is-hero"}`}
+        style={
+          {
+            "--clock-main": palette.main,
+            "--clock-accent": palette.accent,
+            "--clock-glow": palette.glow,
+          } as React.CSSProperties
+        }
+        aria-label={`${mm}:${ss}`}
+      >
+        <div className="text-time-row">
+          <TextFlipDigit value={mm[0]} accent={size === "mini"} />
+          <TextFlipDigit value={mm[1]} accent={size === "mini"} />
+          <span className={`text-colon ${pulse ? "is-lit" : ""}`}>:</span>
+          <TextFlipDigit value={ss[0]} accent />
+          <TextFlipDigit value={ss[1]} accent />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      className={`pixel-clock-wrap pixel-countdown-wrap ${size === "mini" ? "is-mini" : "is-hero"}`}
+      style={
+        {
+          "--clock-main": palette.main,
+          "--clock-accent": palette.accent,
+          "--clock-glow": palette.glow,
+        } as React.CSSProperties
+      }
+      aria-label={`${mm}:${ss}`}
+    >
+      <div className="pixel-time-row">
+        <PixelDigit value={mm[0]} pixelSize={pxSize} gap={pxGap} accent={size === "mini"} />
+        <PixelDigit value={mm[1]} pixelSize={pxSize} gap={pxGap} accent={size === "mini"} />
+        <PixelColon pulse={pulse} pixelSize={pxSize} gap={pxGap} />
+        <PixelDigit value={ss[0]} pixelSize={pxSize} gap={pxGap} accent />
+        <PixelDigit value={ss[1]} pixelSize={pxSize} gap={pxGap} accent />
+      </div>
     </div>
   );
 };
