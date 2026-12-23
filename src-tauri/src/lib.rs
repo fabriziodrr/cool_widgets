@@ -1,13 +1,20 @@
 mod audio;
 mod clipboard;
+mod devports;
+mod hardware;
 mod media;
 mod notifications;
 mod quickshare;
+mod shelf;
+mod system;
 mod window;
 
 use clipboard::{ClipboardEntry, ClipboardHistoryState};
+use devports::DevPortEntry;
+use hardware::{PrivacyStatus, VolumeState};
 use media::{MediaCommand, MediaManagerState, MediaState};
 use serde::Serialize;
+use shelf::{FileShelfState, ShelfItem};
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use tauri::{
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
@@ -18,8 +25,9 @@ use window::{HitBox, IslandPosition, WindowOverlayState};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct QuickShareDragPayload {
+struct FileDropPayload {
     state: String,
+    target: String, // "quickshare" | "shelf"
     count: usize,
     names: Vec<String>,
     message: Option<String>,
@@ -154,10 +162,7 @@ fn set_auto_hide_fullscreen(
 }
 
 #[tauri::command]
-fn set_suppress_windows_banners(
-    state: State<'_, NotificationSettingsState>,
-    enabled: bool,
-) {
+fn set_suppress_windows_banners(state: State<'_, NotificationSettingsState>, enabled: bool) {
     state
         .suppress_native_banners
         .store(enabled, Ordering::Relaxed);
@@ -166,6 +171,13 @@ fn set_suppress_windows_banners(
 #[tauri::command]
 fn trigger_test_notification(app: AppHandle) {
     notifications::emit_test_notification(app);
+}
+
+#[tauri::command]
+fn open_notification_app(app_id: String, app_name: String) {
+    std::thread::spawn(move || {
+        notifications::open_notification_app(&app_id, &app_name);
+    });
 }
 
 #[tauri::command]
@@ -185,6 +197,7 @@ fn open_quick_share_download() {
     quickshare::open_download_page();
 }
 
+// --- Clipboard History commands ---
 #[tauri::command]
 fn get_clipboard_history(state: State<'_, ClipboardHistoryState>) -> Vec<ClipboardEntry> {
     state.get_items()
@@ -209,15 +222,136 @@ fn clipboard_clear_history(app: AppHandle, state: State<'_, ClipboardHistoryStat
     state.clear(&app);
 }
 
+// --- File Shelf commands ---
+#[tauri::command]
+fn get_shelf_items(state: State<'_, Arc<FileShelfState>>) -> Vec<ShelfItem> {
+    state.get_items()
+}
+
+#[tauri::command]
+fn shelf_copy_file(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
+    state.copy_file_to_clipboard(&app, id)
+}
+
+#[tauri::command]
+fn shelf_copy_all(app: AppHandle, state: State<'_, Arc<FileShelfState>>) -> bool {
+    state.copy_all_to_clipboard(&app)
+}
+
+#[tauri::command]
+fn shelf_open_file(state: State<'_, Arc<FileShelfState>>, id: u64) {
+    if let Some(p) = state.get_path(id) {
+        shelf::open_path_in_os(&p);
+    }
+}
+
+#[tauri::command]
+fn shelf_reveal_file(state: State<'_, Arc<FileShelfState>>, id: u64) {
+    if let Some(p) = state.get_path(id) {
+        shelf::reveal_in_explorer(&p);
+    }
+}
+
+#[tauri::command]
+fn shelf_send_quickshare(state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
+    if let Some(p) = state.get_path(id) {
+        let res = quickshare::send_files(&[p]);
+        return res.ok;
+    }
+    false
+}
+
+#[tauri::command]
+fn shelf_remove_item(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) {
+    state.remove_item(&app, id);
+}
+
+#[tauri::command]
+fn shelf_clear(app: AppHandle, state: State<'_, Arc<FileShelfState>>) {
+    state.clear(&app);
+}
+
+// --- Dev Ports Monitor commands ---
+#[tauri::command]
+fn get_dev_ports() -> Vec<DevPortEntry> {
+    devports::scan_dev_ports()
+}
+
+#[tauri::command]
+fn open_dev_port(port: u16) {
+    devports::open_localhost_port(port);
+}
+
+#[tauri::command]
+fn kill_dev_port(app: AppHandle, pid: u32) -> bool {
+    let ok = devports::kill_process_by_pid(pid);
+    if ok {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            let ports = devports::scan_dev_ports();
+            let _ = app.emit("dev-ports", &ports);
+        });
+    }
+    ok
+}
+
+// --- Hardware & System commands ---
+#[tauri::command]
+fn get_privacy_status() -> PrivacyStatus {
+    hardware::read_privacy_status()
+}
+
+#[tauri::command]
+fn set_system_volume(level: f32) -> Option<VolumeState> {
+    hardware::set_system_volume(level)
+}
+
+#[tauri::command]
+fn toggle_system_mute() -> Option<VolumeState> {
+    hardware::toggle_system_mute()
+}
+
+#[tauri::command]
+fn get_autostart_enabled() -> bool {
+    system::is_autostart_enabled()
+}
+
+#[tauri::command]
+fn set_autostart_enabled(enabled: bool) -> bool {
+    system::set_autostart_enabled(enabled)
+}
+
+fn resolve_drop_target(
+    win: &tauri::WebviewWindow,
+    pos: IslandPosition,
+    phys_x: f64,
+) -> &'static str {
+    let scale = win.scale_factor().unwrap_or(1.0);
+    let local_x = phys_x / scale;
+    let midpoint = match pos {
+        IslandPosition::Left => 212.0,
+        IslandPosition::Center => 230.0,
+        IslandPosition::Right => 248.0,
+    };
+    if local_x >= midpoint {
+        "shelf"
+    } else {
+        "quickshare"
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();
 
-            // 1. Setup overlay window position, styles & native drag-drop Quick Share listener
+            // 1. Setup overlay window position, styles & Dual Drop Zone (Quick Share | File Shelf)
             let overlay_state = Arc::new(WindowOverlayState::new());
             app.manage(Arc::clone(&overlay_state));
+
+            let shelf_state = Arc::new(FileShelfState::new());
+            app.manage(Arc::clone(&shelf_state));
 
             if let Some(island) = app.get_webview_window("island") {
                 window::position_island(&island, IslandPosition::Center, false);
@@ -225,10 +359,15 @@ pub fn run() {
 
                 let drag_handle = handle.clone();
                 let drag_overlay = Arc::clone(&overlay_state);
+                let drag_shelf = Arc::clone(&shelf_state);
+                let drag_win = island.clone();
+                let drag_meta: Arc<Mutex<(usize, Vec<String>, String)>> =
+                    Arc::new(Mutex::new((0, Vec::new(), "quickshare".into())));
+
                 island.on_window_event(move |event| {
                     if let WindowEvent::DragDrop(dd) = event {
                         match dd {
-                            DragDropEvent::Enter { paths, .. } => {
+                            DragDropEvent::Enter { paths, position } => {
                                 drag_overlay.is_dragging_files.store(true, Ordering::Relaxed);
                                 let names: Vec<String> = paths
                                     .iter()
@@ -237,10 +376,16 @@ pub fn run() {
                                     })
                                     .take(3)
                                     .collect();
+                                let cur_pos = *drag_overlay.position.lock().unwrap();
+                                let target = resolve_drop_target(&drag_win, cur_pos, position.x);
+                                if let Ok(mut m) = drag_meta.lock() {
+                                    *m = (paths.len(), names.clone(), target.into());
+                                }
                                 let _ = drag_handle.emit(
                                     "quickshare-drag",
-                                    QuickShareDragPayload {
+                                    FileDropPayload {
                                         state: "enter".into(),
+                                        target: target.into(),
                                         count: paths.len(),
                                         names,
                                         message: None,
@@ -248,12 +393,39 @@ pub fn run() {
                                     },
                                 );
                             }
+                            DragDropEvent::Over { position } => {
+                                let cur_pos = *drag_overlay.position.lock().unwrap();
+                                let target = resolve_drop_target(&drag_win, cur_pos, position.x);
+                                let mut changed = false;
+                                let mut snapshot = (0usize, Vec::new());
+                                if let Ok(mut m) = drag_meta.lock() {
+                                    if m.2 != target {
+                                        m.2 = target.into();
+                                        changed = true;
+                                        snapshot = (m.0, m.1.clone());
+                                    }
+                                }
+                                if changed {
+                                    let _ = drag_handle.emit(
+                                        "quickshare-drag",
+                                        FileDropPayload {
+                                            state: "enter".into(),
+                                            target: target.into(),
+                                            count: snapshot.0,
+                                            names: snapshot.1,
+                                            message: None,
+                                            installed: quickshare::find_quick_share_exe().is_some(),
+                                        },
+                                    );
+                                }
+                            }
                             DragDropEvent::Leave => {
                                 drag_overlay.is_dragging_files.store(false, Ordering::Relaxed);
                                 let _ = drag_handle.emit(
                                     "quickshare-drag",
-                                    QuickShareDragPayload {
+                                    FileDropPayload {
                                         state: "leave".into(),
+                                        target: "quickshare".into(),
                                         count: 0,
                                         names: vec![],
                                         message: None,
@@ -261,8 +433,10 @@ pub fn run() {
                                     },
                                 );
                             }
-                            DragDropEvent::Drop { paths, .. } => {
+                            DragDropEvent::Drop { paths, position } => {
                                 drag_overlay.is_dragging_files.store(false, Ordering::Relaxed);
+                                let cur_pos = *drag_overlay.position.lock().unwrap();
+                                let target = resolve_drop_target(&drag_win, cur_pos, position.x);
                                 let dropped = paths.clone();
                                 let names: Vec<String> = dropped
                                     .iter()
@@ -274,34 +448,51 @@ pub fn run() {
                                 let count = dropped.len();
                                 let emit_handle = drag_handle.clone();
 
-                                let _ = emit_handle.emit(
-                                    "quickshare-drag",
-                                    QuickShareDragPayload {
-                                        state: "sending".into(),
-                                        count,
-                                        names: names.clone(),
-                                        message: Some("Apertura Quick Share...".into()),
-                                        installed: true,
-                                    },
-                                );
-
-                                std::thread::spawn(move || {
-                                    let res = quickshare::send_files(&dropped);
+                                if target == "shelf" {
+                                    let added = drag_shelf.add_paths(&emit_handle, &dropped);
                                     let _ = emit_handle.emit(
                                         "quickshare-drag",
-                                        QuickShareDragPayload {
-                                            state: if res.ok {
-                                                "sent".into()
-                                            } else {
-                                                "error".into()
-                                            },
-                                            count: res.file_count,
+                                        FileDropPayload {
+                                            state: "parked".into(),
+                                            target: "shelf".into(),
+                                            count: added,
                                             names,
-                                            message: Some(res.message),
-                                            installed: res.installed,
+                                            message: None,
+                                            installed: true,
                                         },
                                     );
-                                });
+                                } else {
+                                    let _ = emit_handle.emit(
+                                        "quickshare-drag",
+                                        FileDropPayload {
+                                            state: "sending".into(),
+                                            target: "quickshare".into(),
+                                            count,
+                                            names: names.clone(),
+                                            message: Some("Apertura Quick Share...".into()),
+                                            installed: true,
+                                        },
+                                    );
+
+                                    std::thread::spawn(move || {
+                                        let res = quickshare::send_files(&dropped);
+                                        let _ = emit_handle.emit(
+                                            "quickshare-drag",
+                                            FileDropPayload {
+                                                state: if res.ok {
+                                                    "sent".into()
+                                                } else {
+                                                    "error".into()
+                                                },
+                                                target: "quickshare".into(),
+                                                count: res.file_count,
+                                                names,
+                                                message: Some(res.message),
+                                                installed: res.installed,
+                                            },
+                                        );
+                                    });
+                                }
                             }
                             _ => {}
                         }
@@ -315,7 +506,7 @@ pub fn run() {
             audio::start_audio_visualizer(handle.clone(), Arc::clone(&media_state.is_playing_flag));
             app.manage(media_state);
 
-            // 3. Start Windows App Notifications listener (wpndatabase.db + real Windows Shell icons + native banner suppressor)
+            // 3. Start Windows App Notifications listener
             let suppress_native = Arc::new(std::sync::atomic::AtomicBool::new(true));
             app.manage(NotificationSettingsState {
                 suppress_native_banners: Arc::clone(&suppress_native),
@@ -326,11 +517,37 @@ pub fn run() {
             let clipboard_state = clipboard::start_clipboard_watcher(handle.clone());
             app.manage(clipboard_state);
 
-            // 5. Build System Tray menu
+            // 5. Start Hardware monitors, Dev Ports monitor & Global Hotkeys (Alt+V)
+            hardware::start_hardware_monitors(handle.clone());
+            devports::start_dev_ports_monitor(handle.clone());
+            system::start_global_hotkeys(handle.clone(), Arc::clone(&overlay_state.user_hidden));
+
+            // 6. Build System Tray menu
+            let shelf_item = MenuItem::with_id(
+                app,
+                "open_shelf",
+                "Scaffale file",
+                true,
+                None::<&str>,
+            )?;
+            let ports_item = MenuItem::with_id(
+                app,
+                "open_ports",
+                "Dev Ports",
+                true,
+                None::<&str>,
+            )?;
+            let timer_item = MenuItem::with_id(
+                app,
+                "open_timer",
+                "Timer / Pomodoro",
+                true,
+                None::<&str>,
+            )?;
             let clipboard_item = MenuItem::with_id(
                 app,
                 "open_clipboard",
-                "Cronologia appunti",
+                "Cronologia appunti (Alt+V)",
                 true,
                 None::<&str>,
             )?;
@@ -407,6 +624,9 @@ pub fn run() {
             let menu = Menu::with_items(
                 app,
                 &[
+                    &shelf_item,
+                    &ports_item,
+                    &timer_item,
                     &clipboard_item,
                     &settings_item,
                     &toggle_item,
@@ -434,6 +654,21 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Cool Widgets — Dynamic Island")
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open_shelf" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-shelf", ());
+                    }
+                    "open_ports" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-ports", ());
+                    }
+                    "open_timer" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-timer", ());
+                    }
                     "open_clipboard" => {
                         tray_overlay.user_hidden.store(false, Ordering::Relaxed);
                         let _ = app.emit("user-hidden-changed", false);
@@ -510,12 +745,29 @@ pub fn run() {
             set_auto_hide_fullscreen,
             set_suppress_windows_banners,
             trigger_test_notification,
+            open_notification_app,
             begin_pill_drag,
             open_quick_share_download,
             get_clipboard_history,
             clipboard_copy_item,
             clipboard_delete_item,
-            clipboard_clear_history
+            clipboard_clear_history,
+            get_shelf_items,
+            shelf_copy_file,
+            shelf_copy_all,
+            shelf_open_file,
+            shelf_reveal_file,
+            shelf_send_quickshare,
+            shelf_remove_item,
+            shelf_clear,
+            get_dev_ports,
+            open_dev_port,
+            kill_dev_port,
+            get_privacy_status,
+            set_system_volume,
+            toggle_system_mute,
+            get_autostart_enabled,
+            set_autostart_enabled
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cool Widgets");

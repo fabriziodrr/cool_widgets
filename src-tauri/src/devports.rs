@@ -1,0 +1,341 @@
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+use tauri::{AppHandle, Emitter};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DevPortEntry {
+    pub port: u16,
+    pub pid: u32,
+    pub process_name: String,
+    pub label: String,
+    pub address: String,
+}
+
+/// Starts a lightweight background monitor that emits `dev-ports` whenever the set
+/// of active local developer listening ports changes.
+#[cfg(windows)]
+pub fn start_dev_ports_monitor(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("dev-ports-monitor".into())
+        .spawn(move || {
+            let mut last: Vec<DevPortEntry> = Vec::new();
+            loop {
+                let curr = scan_dev_ports();
+                if curr != last {
+                    let _ = app.emit("dev-ports", &curr);
+                    last = curr;
+                }
+                std::thread::sleep(Duration::from_millis(2800));
+            }
+        })
+        .ok();
+}
+
+#[cfg(not(windows))]
+pub fn start_dev_ports_monitor(_app: AppHandle) {}
+
+#[cfg(windows)]
+pub fn scan_dev_ports() -> Vec<DevPortEntry> {
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetExtendedTcpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID, MIB_TCPROW_OWNER_PID,
+        MIB_TCPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_LISTENER,
+    };
+    use windows::Win32::Networking::WinSock::{AF_INET, AF_INET6};
+
+    let own_pid = std::process::id();
+    let mut by_port: BTreeMap<u16, DevPortEntry> = BTreeMap::new();
+
+    unsafe {
+        // 1. Scan IPv4 TCP listeners
+        let mut size4 = 0u32;
+        let _ = GetExtendedTcpTable(
+            None,
+            &mut size4,
+            false,
+            AF_INET.0 as u32,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        );
+        if size4 > 0 {
+            let mut buf = vec![0u8; size4 as usize];
+            let ret = GetExtendedTcpTable(
+                Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
+                &mut size4,
+                false,
+                AF_INET.0 as u32,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            );
+            if ret == 0 {
+                let table = &*(buf.as_ptr() as *const MIB_TCPTABLE_OWNER_PID);
+                let count = table.dwNumEntries as usize;
+                let rows = std::slice::from_raw_parts(
+                    table.table.as_ptr() as *const MIB_TCPROW_OWNER_PID,
+                    count,
+                );
+                for row in rows {
+                    let port = u16::from_be(row.dwLocalPort as u16);
+                    let pid = row.dwOwningPid;
+                    let ip_bytes = row.dwLocalAddr.to_ne_bytes();
+                    let addr = format!(
+                        "{}.{}.{}.{}",
+                        ip_bytes[0], ip_bytes[1], ip_bytes[2], ip_bytes[3]
+                    );
+                    maybe_insert_port(&mut by_port, port, pid, own_pid, addr);
+                }
+            }
+        }
+
+        // 2. Scan IPv6 TCP listeners (Vite, Next.js, Node often bind ::1 or ::)
+        let mut size6 = 0u32;
+        let _ = GetExtendedTcpTable(
+            None,
+            &mut size6,
+            false,
+            AF_INET6.0 as u32,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        );
+        if size6 > 0 {
+            let mut buf = vec![0u8; size6 as usize];
+            let ret = GetExtendedTcpTable(
+                Some(buf.as_mut_ptr() as *mut core::ffi::c_void),
+                &mut size6,
+                false,
+                AF_INET6.0 as u32,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            );
+            if ret == 0 {
+                let table = &*(buf.as_ptr() as *const MIB_TCP6TABLE_OWNER_PID);
+                let count = table.dwNumEntries as usize;
+                let rows = std::slice::from_raw_parts(
+                    table.table.as_ptr() as *const MIB_TCP6ROW_OWNER_PID,
+                    count,
+                );
+                for row in rows {
+                    let port = u16::from_be(row.dwLocalPort as u16);
+                    let pid = row.dwOwningPid;
+                    let addr = if row.ucLocalAddr == [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+                    {
+                        "::1".to_string()
+                    } else if row.ucLocalAddr == [0; 16] {
+                        "::".to_string()
+                    } else {
+                        "ipv6".to_string()
+                    };
+                    maybe_insert_port(&mut by_port, port, pid, own_pid, addr);
+                }
+            }
+        }
+    }
+
+    by_port.into_values().collect()
+}
+
+#[cfg(not(windows))]
+pub fn scan_dev_ports() -> Vec<DevPortEntry> {
+    Vec::new()
+}
+
+#[cfg(windows)]
+fn maybe_insert_port(
+    map: &mut BTreeMap<u16, DevPortEntry>,
+    port: u16,
+    pid: u32,
+    own_pid: u32,
+    address: String,
+) {
+    // Skip privileged/system low ports (except 80/443 if dev proxy) and ephemeral ports
+    if pid <= 4 || pid == own_pid || port < 80 || port >= 49152 {
+        return;
+    }
+    if map.contains_key(&port) {
+        return;
+    }
+
+    let Some(proc_name) = lookup_process_name(pid) else {
+        return;
+    };
+    let lower = proc_name.to_lowercase();
+
+    // Filter out noisy OS / desktop background daemons
+    const IGNORED: &[&str] = &[
+        "svchost",
+        "system",
+        "lsass",
+        "services",
+        "wininit",
+        "spoolsv",
+        "dashost",
+        "searchindexer",
+        "mDNSResponder",
+        "mdnsresponder",
+        "spotify",
+        "discord",
+        "steam",
+        "steamwebhelper",
+        "teams",
+        "ms-teams",
+        "whatsapp",
+        "telegram",
+        "nearby_share",
+        "intel_pie_service",
+        "antigravity",
+        "language_server",
+        "crashpad_handler",
+        "wslrelay",
+        "adb",
+        "onedrive",
+    ];
+    if IGNORED.iter().any(|bad| lower.contains(&bad.to_lowercase())) {
+        return;
+    }
+
+    // Prioritize recognizable dev runtimes & well-known dev port ranges
+    let (is_known_dev, label) = classify_dev_process(&lower, port);
+    if !is_known_dev && !(1024..=10000).contains(&port) {
+        return;
+    }
+
+    map.insert(
+        port,
+        DevPortEntry {
+            port,
+            pid,
+            process_name: proc_name,
+            label,
+            address,
+        },
+    );
+}
+
+#[cfg(windows)]
+fn lookup_process_name(pid: u32) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let mut buf = [0u16; 520];
+        let mut size = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_FORMAT(0),
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut size,
+        )
+        .is_ok();
+        let _ = CloseHandle(handle);
+
+        if !ok || size == 0 {
+            return None;
+        }
+        let full = String::from_utf16_lossy(&buf[..size as usize]);
+        PathBuf::from(full)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+    }
+}
+
+fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
+    if lower == "node" || lower.contains("node") {
+        let tag = match port {
+            1420 => "Vite · Tauri",
+            5173..=5179 => "Vite",
+            3000..=3005 => "Node / Next",
+            4200 => "Angular",
+            4321 => "Astro",
+            8080..=8085 => "Node Dev",
+            _ => "Node.js",
+        };
+        return (true, tag.into());
+    }
+    if lower == "bun" || lower.contains("bun") {
+        return (true, "Bun".into());
+    }
+    if lower == "deno" {
+        return (true, "Deno".into());
+    }
+    if lower.starts_with("python") || lower.contains("uvicorn") || lower.contains("gunicorn") {
+        return (true, "Python".into());
+    }
+    if lower.contains("cargo") || lower.contains("rustc") {
+        return (true, "Rust".into());
+    }
+    if lower == "go" || lower.contains("air") {
+        return (true, "Go".into());
+    }
+    if lower == "java" || lower == "javaw" {
+        return (true, "Java / JVM".into());
+    }
+    if lower == "dotnet" {
+        return (true, ".NET".into());
+    }
+    if lower == "php" {
+        return (true, "PHP".into());
+    }
+    if lower == "ruby" {
+        return (true, "Ruby".into());
+    }
+    if lower.contains("postgres") {
+        return (true, "PostgreSQL".into());
+    }
+    if lower.contains("mysqld") || lower.contains("mariadb") {
+        return (true, "MySQL".into());
+    }
+    if lower.contains("redis") {
+        return (true, "Redis".into());
+    }
+    if lower.contains("mongod") {
+        return (true, "MongoDB".into());
+    }
+    if lower.contains("docker") || lower.contains("com.docker") {
+        return (true, "Docker".into());
+    }
+    if lower.contains("nginx") || lower.contains("caddy") {
+        return (true, "Proxy".into());
+    }
+    (false, "Local Server".into())
+}
+
+#[cfg(windows)]
+pub fn open_localhost_port(port: u16) {
+    let url = format!("http://localhost:{}", port);
+    let _ = std::process::Command::new("cmd")
+        .args(["/C", "start", "", &url])
+        .spawn();
+}
+
+#[cfg(not(windows))]
+pub fn open_localhost_port(_port: u16) {}
+
+#[cfg(windows)]
+pub fn kill_process_by_pid(pid: u32) -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+
+    if pid <= 4 || pid == std::process::id() {
+        return false;
+    }
+
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, pid) else {
+            return false;
+        };
+        let ok = TerminateProcess(handle, 1).is_ok();
+        let _ = CloseHandle(handle);
+        ok
+    }
+}
+
+#[cfg(not(windows))]
+pub fn kill_process_by_pid(_pid: u32) -> bool {
+    false
+}
