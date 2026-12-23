@@ -33,11 +33,16 @@ export interface AppNotification {
 
 export interface QuickShareDragPayload {
   state: "enter" | "leave" | "sending" | "sent" | "parked" | "error";
-  target?: "quickshare" | "nearby" | "shelf";
+  target?: "quickshare" | "mta" | "nearby" | "shelf";
   count: number;
   names: string[];
   message?: string | null;
   installed: boolean;
+}
+
+export interface MtaDropFilesPayload {
+  paths: string[];
+  names: string[];
 }
 
 export interface ShelfItem {

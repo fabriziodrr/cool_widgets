@@ -25,6 +25,8 @@ interface MtaSharePanelProps {
   capabilities: MtaCapabilities;
   shelfItems: ShelfItem[];
   targetShelfId: number | null;
+  droppedFiles: { paths: string[]; names: string[] } | null;
+  onClearDropped: () => void;
   onStartScan: () => void;
   onStopScan: () => void;
   onSendToDevice: (bleAddress: number) => void;
@@ -46,6 +48,8 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
   capabilities,
   shelfItems,
   targetShelfId,
+  droppedFiles,
+  onClearDropped,
   onStartScan,
   onStopScan,
   onSendToDevice,
@@ -62,18 +66,27 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
     };
   }, [onStartScan, onStopScan]);
 
+  const hasDropped = Boolean(droppedFiles && droppedFiles.paths.length > 0);
   const targetItem =
-    targetShelfId !== null
+    !hasDropped && targetShelfId !== null
       ? shelfItems.find((i) => i.id === targetShelfId) ?? null
       : null;
-  const payloadCount = targetItem ? 1 : shelfItems.length;
-  const payloadLabel = targetItem
-    ? targetItem.name
-    : shelfItems.length === 1
-      ? shelfItems[0].name
-      : shelfItems.length > 1
-        ? t.filesReady(shelfItems.length)
-        : "";
+  const payloadCount = hasDropped
+    ? droppedFiles!.paths.length
+    : targetItem
+      ? 1
+      : shelfItems.length;
+  const payloadLabel = hasDropped
+    ? droppedFiles!.paths.length === 1
+      ? droppedFiles!.names[0] || droppedFiles!.paths[0]
+      : t.droppedReady(droppedFiles!.paths.length)
+    : targetItem
+      ? targetItem.name
+      : shelfItems.length === 1
+        ? shelfItems[0].name
+        : shelfItems.length > 1
+          ? t.filesReady(shelfItems.length)
+          : "";
 
   const isBusy = [
     "preparing",
@@ -132,6 +145,16 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
             <span className="mta-payload-text" title={payloadLabel}>
               {payloadLabel}
             </span>
+            {hasDropped && (
+              <button
+                type="button"
+                className="mta-payload-clear"
+                onClick={onClearDropped}
+                title={t.clearDroppedTitle}
+              >
+                <X size={11} />
+              </button>
+            )}
           </>
         ) : (
           <button

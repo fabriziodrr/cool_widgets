@@ -897,29 +897,40 @@ textarea {
   padding: 8px;
 }
 
-.view-dual-drop.is-triple {
+.view-dual-drop.is-triple,
+.view-dual-drop.is-quad {
   grid-template-columns: repeat(3, 1fr);
   gap: 6px;
   padding: 8px 9px;
 }
 
-.view-dual-drop.is-triple .drop-half {
+.view-dual-drop.is-quad {
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  padding: 8px 8px;
+}
+
+.view-dual-drop.is-triple .drop-half,
+.view-dual-drop.is-quad .drop-half {
   flex-direction: column;
   gap: 4px;
-  padding: 6px;
+  padding: 6px 4px;
   text-align: center;
 }
 
-.view-dual-drop.is-triple .drop-half-text {
+.view-dual-drop.is-triple .drop-half-text,
+.view-dual-drop.is-quad .drop-half-text {
   align-items: center;
 }
 
-.view-dual-drop.is-triple .drop-half-title {
-  font-size: 11px;
+.view-dual-drop.is-triple .drop-half-title,
+.view-dual-drop.is-quad .drop-half-title {
+  font-size: 10.5px;
 }
 
-.view-dual-drop.is-triple .drop-half-sub {
-  font-size: 9.5px;
+.view-dual-drop.is-triple .drop-half-sub,
+.view-dual-drop.is-quad .drop-half-sub {
+  font-size: 9px;
 }
 
 .drop-half {
@@ -2450,12 +2461,30 @@ textarea {
 }
 
 .mta-payload-text {
+  flex: 1;
+  min-width: 0;
   font-size: 11px;
   font-weight: 560;
   color: rgba(255, 255, 255, 0.88);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.mta-payload-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  padding: 2px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mta-payload-clear:hover {
+  color: #ffffff;
 }
 
 .mta-empty-shelf-btn {

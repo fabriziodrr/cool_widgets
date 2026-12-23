@@ -36,6 +36,7 @@ import {
   MediaState,
   MtaCapabilities,
   MtaDevice,
+  MtaDropFilesPayload,
   MtaTransferState,
   PillPosition,
   PillTheme,
@@ -80,7 +81,7 @@ const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: nu
   announce: { width: 414, height: 50, radius: 25 },
   expanded: { width: 398, height: 172, radius: 28 },
   notification: { width: 416, height: 84, radius: 26 },
-  quickshare: { width: 424, height: 92, radius: 26 },
+  quickshare: { width: 444, height: 92, radius: 26 },
   settings: { width: 404, height: 432, radius: 24 },
   clipboard: { width: 396, height: 256, radius: 24 },
   shelf: { width: 396, height: 256, radius: 24 },
@@ -245,6 +246,7 @@ export const DynamicIsland: React.FC = () => {
   const [portsOpen, setPortsOpen] = useState(false);
   const [mtaOpen, setMtaOpen] = useState(false);
   const [mtaTargetShelfId, setMtaTargetShelfId] = useState<number | null>(null);
+  const [mtaDroppedFiles, setMtaDroppedFiles] = useState<MtaDropFilesPayload | null>(null);
   const [clipboardItems, setClipboardItems] = useState<ClipboardEntry[]>([]);
   const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
   const [devPorts, setDevPorts] = useState<DevPortEntry[]>([]);
@@ -870,6 +872,17 @@ export const DynamicIsland: React.FC = () => {
     register<MtaTransferState>("mta-transfer-state", (st) => {
       setMtaTransfer(st);
     });
+    register<MtaDropFilesPayload>("mta-drop-files", (payload) => {
+      setQuickShare(null);
+      setSettingsOpen(false);
+      setClipboardOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
+      setMtaTargetShelfId(null);
+      setMtaDroppedFiles(payload);
+      setMtaOpen(true);
+    });
     register<VolumeState>("volume-changed", showVolumeOsd);
     register<PrivacyStatus>("privacy-status", (p) => setPrivacy(p));
     register<boolean>("autohide-changed", (enabled) => {
@@ -1208,12 +1221,12 @@ export const DynamicIsland: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* 1. TRIPLE DROP ZONE (QUICK SHARE | NEARBY PC | FILE SHELF) */}
+              {/* 1. QUAD DROP ZONE (QUICK SHARE | MI/OPPO MTA | NEARBY PC | FILE SHELF) */}
               {mode === "quickshare" && quickShare && (
                 quickShare.state === "enter" ? (
                   <motion.div
                     key="drop-dual"
-                    className="view-dual-drop is-triple"
+                    className="view-dual-drop is-quad"
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.16 }}
@@ -1221,7 +1234,7 @@ export const DynamicIsland: React.FC = () => {
                     <div
                       className={`drop-half ${quickShare.target === "quickshare" || !quickShare.target ? "is-active" : ""}`}
                     >
-                      <UploadCloud size={15} />
+                      <UploadCloud size={14} />
                       <div className="drop-half-text">
                         <span className="drop-half-title">
                           {t.quickshare.zoneQuickShareTitle}
@@ -1233,9 +1246,23 @@ export const DynamicIsland: React.FC = () => {
                     </div>
 
                     <div
+                      className={`drop-half ${quickShare.target === "mta" ? "is-active" : ""}`}
+                    >
+                      <Radio size={14} />
+                      <div className="drop-half-text">
+                        <span className="drop-half-title">
+                          {t.quickshare.zoneMtaTitle}
+                        </span>
+                        <span className="drop-half-sub">
+                          {t.quickshare.zoneMtaSub}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
                       className={`drop-half ${quickShare.target === "nearby" ? "is-active" : ""}`}
                     >
-                      <Laptop size={15} />
+                      <Laptop size={14} />
                       <div className="drop-half-text">
                         <span className="drop-half-title">
                           {t.quickshare.zoneNearbyTitle}
@@ -1354,11 +1381,13 @@ export const DynamicIsland: React.FC = () => {
                     }}
                     onShareMta={(id) => {
                       setShelfOpen(false);
+                      setMtaDroppedFiles(null);
                       setMtaTargetShelfId(id);
                       setMtaOpen(true);
                     }}
                     onShareAllMta={() => {
                       setShelfOpen(false);
+                      setMtaDroppedFiles(null);
                       setMtaTargetShelfId(null);
                       setMtaOpen(true);
                     }}
@@ -1395,6 +1424,8 @@ export const DynamicIsland: React.FC = () => {
                     capabilities={mtaCaps}
                     shelfItems={shelfItems}
                     targetShelfId={mtaTargetShelfId}
+                    droppedFiles={mtaDroppedFiles}
+                    onClearDropped={() => setMtaDroppedFiles(null)}
                     onStartScan={() => {
                       invoke("mta_start_scan").catch(() => {});
                     }}
@@ -1402,10 +1433,17 @@ export const DynamicIsland: React.FC = () => {
                       invoke("mta_stop_scan").catch(() => {});
                     }}
                     onSendToDevice={(bleAddress) => {
-                      invoke("mta_send_shelf", {
-                        bleAddress,
-                        shelfId: mtaTargetShelfId,
-                      }).catch(() => {});
+                      if (mtaDroppedFiles && mtaDroppedFiles.paths.length > 0) {
+                        invoke("mta_send_paths", {
+                          bleAddress,
+                          paths: mtaDroppedFiles.paths,
+                        }).catch(() => {});
+                      } else {
+                        invoke("mta_send_shelf", {
+                          bleAddress,
+                          shelfId: mtaTargetShelfId,
+                        }).catch(() => {});
+                      }
                     }}
                     onCancelTransfer={() => {
                       invoke("mta_cancel_transfer").catch(() => {});
@@ -1417,6 +1455,7 @@ export const DynamicIsland: React.FC = () => {
                     onClose={() => {
                       setMtaOpen(false);
                       setMtaTargetShelfId(null);
+                      setMtaDroppedFiles(null);
                       setHovered(false);
                     }}
                   />

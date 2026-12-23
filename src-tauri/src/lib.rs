@@ -30,9 +30,16 @@ use window::{HitBox, IslandPosition, WindowOverlayState};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+struct MtaDropFilesPayload {
+    paths: Vec<String>,
+    names: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct FileDropPayload {
     state: String,
-    target: String, // "quickshare" | "nearby" | "shelf"
+    target: String, // "quickshare" | "mta" | "nearby" | "shelf"
     count: usize,
     names: Vec<String>,
     message: Option<String>,
@@ -463,6 +470,25 @@ fn mta_send_shelf(
 }
 
 #[tauri::command]
+fn mta_send_paths(
+    app: AppHandle,
+    mta_state: State<'_, Arc<MtaState>>,
+    ble_address: u64,
+    paths: Vec<String>,
+) -> bool {
+    let valid: Vec<std::path::PathBuf> = paths
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.exists())
+        .collect();
+    if valid.is_empty() {
+        return false;
+    }
+    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, valid);
+    true
+}
+
+#[tauri::command]
 fn mta_cancel_transfer(app: AppHandle, state: State<'_, Arc<MtaState>>) {
     state.cancel_transfer(&app);
 }
@@ -474,14 +500,17 @@ fn resolve_drop_target(
 ) -> &'static str {
     let scale = win.scale_factor().unwrap_or(1.0);
     let local_x = phys_x / scale;
-    let (left_cut, right_cut) = match pos {
-        IslandPosition::Left => (149.0, 290.0),
-        IslandPosition::Center => (159.0, 300.0),
-        IslandPosition::Right => (169.0, 310.0),
+    let origin = match pos {
+        IslandPosition::Left => 8.0,
+        IslandPosition::Center => 8.0,
+        IslandPosition::Right => 8.0,
     };
-    if local_x < left_cut {
+    let rel = (local_x - origin).max(0.0);
+    if rel < 111.0 {
         "quickshare"
-    } else if local_x < right_cut {
+    } else if rel < 222.0 {
+        "mta"
+    } else if rel < 333.0 {
         "nearby"
     } else {
         "shelf"
@@ -620,6 +649,39 @@ pub fn run() {
                                             installed: true,
                                         },
                                     );
+                                } else if target == "mta" {
+                                    let path_strings: Vec<String> = dropped
+                                        .iter()
+                                        .filter(|p| p.exists())
+                                        .map(|p| p.to_string_lossy().into_owned())
+                                        .collect();
+                                    let all_names: Vec<String> = dropped
+                                        .iter()
+                                        .filter(|p| p.exists())
+                                        .filter_map(|p| {
+                                            p.file_name().map(|n| n.to_string_lossy().into_owned())
+                                        })
+                                        .collect();
+                                    let _ = emit_handle.emit(
+                                        "quickshare-drag",
+                                        FileDropPayload {
+                                            state: "leave".into(),
+                                            target: "mta".into(),
+                                            count: 0,
+                                            names: vec![],
+                                            message: None,
+                                            installed: true,
+                                        },
+                                    );
+                                    if !path_strings.is_empty() {
+                                        let _ = emit_handle.emit(
+                                            "mta-drop-files",
+                                            MtaDropFilesPayload {
+                                                paths: path_strings,
+                                                names: all_names,
+                                            },
+                                        );
+                                    }
                                 } else if target == "nearby" {
                                     let _ = emit_handle.emit(
                                         "quickshare-drag",
@@ -983,6 +1045,7 @@ pub fn run() {
             mta_get_devices,
             mta_get_transfer_state,
             mta_send_shelf,
+            mta_send_paths,
             mta_cancel_transfer
         ])
         .run(tauri::generate_context!())

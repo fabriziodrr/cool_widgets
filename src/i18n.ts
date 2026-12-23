@@ -155,6 +155,8 @@ export interface Translations {
     downloadTitle: string;
     zoneQuickShareTitle: string;
     zoneQuickShareSub: string;
+    zoneMtaTitle: string;
+    zoneMtaSub: string;
     zoneNearbyTitle: string;
     zoneNearbySub: string;
     zoneShelfTitle: string;
@@ -202,6 +204,8 @@ export interface Translations {
     enablePhoneHint: string;
     noFilesHint: string;
     filesReady: (n: number) => string;
+    droppedReady: (n: number) => string;
+    clearDroppedTitle: string;
     clickToSend: (name: string) => string;
     send: string;
     cancel: string;
@@ -370,6 +374,8 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       downloadTitle: "Scarica Google Quick Share per Windows",
       zoneQuickShareTitle: "Android",
       zoneQuickShareSub: "Quick Share",
+      zoneMtaTitle: "Mi / OPPO",
+      zoneMtaSub: "ROM Cinesi",
       zoneNearbyTitle: "PC Vicini",
       zoneNearbySub: "Nearby Share",
       zoneShelfTitle: "Scaffale",
@@ -416,8 +422,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       scanningHint: "Scansione BLE attiva",
       scanningTitle: "Ricerca telefoni vicini via BLE…",
       enablePhoneHint: "Attiva Mi Share, OPPO Share o vivo Share sul telefono",
-      noFilesHint: "Parcheggia file nello Scaffale per inviarli",
-      filesReady: (n) => `${n} file pronti dallo scaffale`,
+      noFilesHint: "Trascina file sulla pillola o parcheggiali nello Scaffale",
+      filesReady: (n) => `${n} file pronti dallo Scaffale`,
+      droppedReady: (n) => `${n} file trascinati pronti`,
+      clearDroppedTitle: "Usa file dello Scaffale",
       clickToSend: (name) => `Invia a ${name} via Wi-Fi Direct`,
       send: "Invia",
       cancel: "Annulla",
@@ -585,6 +593,8 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       downloadTitle: "Download Google Quick Share for Windows",
       zoneQuickShareTitle: "Android",
       zoneQuickShareSub: "Quick Share",
+      zoneMtaTitle: "Mi / OPPO",
+      zoneMtaSub: "Chinese ROM",
       zoneNearbyTitle: "Nearby PC",
       zoneNearbySub: "Windows Share",
       zoneShelfTitle: "Shelf",
@@ -631,8 +641,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       scanningHint: "BLE scan active",
       scanningTitle: "Scanning nearby phones via BLE…",
       enablePhoneHint: "Enable Mi Share, OPPO Share or vivo Share on your phone",
-      noFilesHint: "Park files on File Shelf to send them here",
+      noFilesHint: "Drag files onto the pill or park them on File Shelf",
       filesReady: (n) => `${n} files ready from Shelf`,
+      droppedReady: (n) => `${n} dropped files ready`,
+      clearDroppedTitle: "Switch to Shelf files",
       clickToSend: (name) => `Send to ${name} via Wi-Fi Direct`,
       send: "Send",
       cancel: "Cancel",
