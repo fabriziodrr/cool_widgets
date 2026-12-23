@@ -10,11 +10,27 @@ permissions:
   contents: write
 
 jobs:
-  publish-windows:
-    runs-on: windows-latest
+  publish-release:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--bundles dmg"
+          - platform: ubuntu-22.04
+            args: "--bundles deb,appimage"
+    runs-on: ${{ matrix.platform }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -33,32 +49,33 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build and publish Tauri release (MSI + NSIS)
+      - name: Build and publish Tauri release (Windows, macOS & Linux)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "Cool Widgets ${{ github.ref_name }}"
+          args: ${{ matrix.args }}
           releaseBody: |
-            ## Cool Widgets ${{ github.ref_name }} — Windows 11 Dynamic Island
+            ## Cool Widgets ${{ github.ref_name }} — Cross-Platform Dynamic Island
 
             ### Included Downloads
-            - **`Cool Widgets_*_x64-setup.exe`** — Recommended Windows installer (NSIS)
-            - **`Cool Widgets_*_x64_en-US.msi`** — Windows MSI package
-            - **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
+            - **Windows**: `Cool Widgets_*_x64-setup.exe` (NSIS), `Cool Widgets_*_x64_en-US.msi`, `cool-widgets-portable-x64.exe`
+            - **macOS**: `Cool Widgets_*_aarch64.dmg`
+            - **Linux**: `.deb` & `.AppImage`
 
             ### Highlights
-            - **Real WebGL2 Liquid Glass** (powered by `bilalgursen/liquid-glass`) with live Windows desktop refraction, full real-time optical tuning in Settings (presets, tint, blur, edge refraction reach, dispersion, thin rim, lighting, border & shadow), plus matte **Solid** theme
-            - **7 Clock Styles** (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), **7 UI Text Fonts** with sticky live preview in Settings, **6 color palettes**, and coordinated **Pomodoro / Focus Timer**
-            - **RustyFiles Integration**: reveal/open folders directly in RustyFiles (`/select`), Explorer & RustyFiles-compatible clipboard (`CF_HDROP` + `Preferred DropEffect`), native OLE drag-out from File Shelf, and `rustyfiles.DesktopCover` fullscreen compatibility
-            - **Spotify + Side-by-Side Clock** (native GSMTC) with live **WASAPI audio visualizer**
-            - **Windows App Notifications** with real Shell app icons, fluid zoom, click-to-open-app, configurable duration (`2s–12s`), and duplicate Windows banner suppressor
-            - **Dual Drop Zone** (**Google Quick Share** Android / **File Shelf**), **Clipboard History (`Alt + V`)**, **Dev Ports Monitor (`localhost`)**, **Volume OSD**, **Mic/Cam Privacy Dots**, and **Start with Windows**
+            - **Windows Native Nearby Sharing + macOS AirDrop + Linux LocalSend**: 3-zone Drop Zone (**Android Quick Share** | **Nearby PC / AirDrop** | **File Shelf**) + 1-click Nearby Share right from the File Shelf
+            - **Cross-Platform Support**: native backends for **Windows 11**, **macOS** (AppleScript Media, Finder reveal, AirDrop, LaunchAgents, `lsof` Dev Ports, `pbcopy`), and **Linux** (MPRIS2 `playerctl`, PipeWire/PulseAudio Volume, `ss` Dev Ports, Wayland/X11 clipboard, XDG autostart)
+            - **Real WebGL2 Liquid Glass** (powered by `bilalgursen/liquid-glass`) with live desktop refraction, full real-time optical tuning in Settings, plus matte **Solid** theme
+            - **7 Clock Styles** (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), **7 UI Text Fonts** with sticky live preview, **6 color palettes**, and coordinated **Pomodoro / Focus Timer**
+            - **RustyFiles Integration**, **Spotify + WASAPI Visualizer**, **Windows App Notifications**, **Clipboard History (`Alt + V`)**, **Dev Ports Monitor**, **Volume OSD**, and **Privacy Dots**
           releaseDraft: false
           prerelease: false
 
-      - name: Upload standalone portable executable
+      - name: Upload Windows standalone portable executable
+        if: matrix.platform == 'windows-latest'
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
