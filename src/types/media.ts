@@ -39,6 +39,14 @@ export interface QuickShareDragPayload {
   installed: boolean;
 }
 
+export interface ClipboardEntry {
+  id: number;
+  text: string;
+  preview: string;
+  charCount: number;
+  copiedAtMs: number;
+}
+
 export type PillTheme = "glass" | "solid";
 export type PillPosition = "left" | "center" | "right";
 
@@ -50,7 +58,8 @@ export type IslandMode =
   | "expanded"
   | "notification"
   | "quickshare"
-  | "settings";
+  | "settings"
+  | "clipboard";
 
 export const DEFAULT_MEDIA_STATE: MediaState = {
   hasSession: false,

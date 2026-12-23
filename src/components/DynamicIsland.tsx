@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   CheckCircle2,
+  ClipboardList,
   Disc3,
   Download,
   MoveHorizontal,
@@ -14,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   AppNotification,
+  ClipboardEntry,
   DEFAULT_MEDIA_STATE,
   IslandMode,
   MediaState,
@@ -23,7 +25,9 @@ import {
 } from "../types/media";
 import { AppIcon } from "./AppIcon";
 import { AudioVisualizer } from "./AudioVisualizer";
+import { ClipboardPanel } from "./ClipboardPanel";
 import { MediaControls } from "./MediaControls";
+import { PixelClock } from "./PixelClock";
 import { SettingsPanel } from "./SettingsPanel";
 
 const THEME_STORAGE_KEY = "cool-widgets-theme";
@@ -32,14 +36,15 @@ const NOTIF_DURATION_STORAGE_KEY = "cool-widgets-notif-duration";
 const AUTOHIDE_STORAGE_KEY = "cool-widgets-autohide-fullscreen";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
-  idle: { width: 124, height: 32, radius: 18 },
-  "idle-hover": { width: 264, height: 52, radius: 22 },
+  idle: { width: 256, height: 36, radius: 19 },
+  "idle-hover": { width: 296, height: 56, radius: 22 },
   compact: { width: 236, height: 38, radius: 20 },
   announce: { width: 320, height: 48, radius: 24 },
   expanded: { width: 398, height: 172, radius: 28 },
   notification: { width: 360, height: 70, radius: 24 },
   quickshare: { width: 344, height: 86, radius: 26 },
   settings: { width: 382, height: 228, radius: 28 },
+  clipboard: { width: 396, height: 248, radius: 28 },
 };
 
 const SPRING_CONFIG = {
@@ -55,21 +60,6 @@ function formatTime(secs: number): string {
   const m = Math.floor(whole / 60);
   const s = whole % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
-}
-
-function formatClock(date: Date): string {
-  return date.toLocaleTimeString("it-IT", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatShortDate(date: Date): string {
-  return date.toLocaleDateString("it-IT", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-  });
 }
 
 const SpotifyBadge: React.FC<{ size?: number }> = ({ size = 13 }) => (
@@ -109,6 +99,8 @@ export const DynamicIsland: React.FC = () => {
   });
 
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [clipboardItems, setClipboardItems] = useState<ClipboardEntry[]>([]);
   const [dragPreviewZone, setDragPreviewZone] = useState<PillPosition | null>(null);
 
   const [media, setMedia] = useState<MediaState>(DEFAULT_MEDIA_STATE);
@@ -192,19 +184,22 @@ export const DynamicIsland: React.FC = () => {
     );
   }, []);
 
-  // Close settings with Escape
+  // Close settings or clipboard panel with Escape
   useEffect(() => {
-    if (!settingsOpen) return;
+    if (!settingsOpen && !clipboardOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSettingsOpen(false);
+      if (e.key === "Escape") {
+        setSettingsOpen(false);
+        setClipboardOpen(false);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen]);
+  }, [settingsOpen, clipboardOpen]);
 
   const handlePillPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || settingsOpen) return;
+      if (e.button !== 0 || settingsOpen || clipboardOpen) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("button, input, .progress-track")) return;
 
@@ -229,7 +224,7 @@ export const DynamicIsland: React.FC = () => {
       window.addEventListener("pointerup", cleanup);
       window.addEventListener("pointercancel", cleanup);
     },
-    [settingsOpen]
+    [settingsOpen, clipboardOpen]
   );
 
   // Dismiss current notification and return to next queued one or initial pill
@@ -337,6 +332,12 @@ export const DynamicIsland: React.FC = () => {
       })
       .catch(() => {});
 
+    invoke<ClipboardEntry[]>("get_clipboard_history")
+      .then((items) => {
+        if (!disposed) setClipboardItems(items);
+      })
+      .catch(() => {});
+
     register<MediaState>("media-state", handleState);
     register<number[]>("audio-levels", (lvls) => setLevels(lvls));
     register<boolean>("fullscreen-changed", (fs) => setFullscreenHidden(fs));
@@ -387,7 +388,15 @@ export const DynamicIsland: React.FC = () => {
       }
     });
     register<void>("open-settings", () => {
+      setClipboardOpen(false);
       setSettingsOpen(true);
+    });
+    register<void>("open-clipboard", () => {
+      setSettingsOpen(false);
+      setClipboardOpen(true);
+    });
+    register<ClipboardEntry[]>("clipboard-history", (items) => {
+      setClipboardItems(items);
     });
     register<boolean>("autohide-changed", (enabled) => {
       applyAutoHide(enabled, false);
@@ -409,10 +418,18 @@ export const DynamicIsland: React.FC = () => {
     enqueueNotification,
   ]);
 
-  // Live clock tick
+  // Live 1-second precision clock tick for animated seconds
   useEffect(() => {
-    const id = window.setInterval(() => setNow(new Date()), 10000);
-    return () => window.clearInterval(id);
+    let intervalId: number | undefined;
+    const msToNextSecond = 1000 - (Date.now() % 1000);
+    const timeoutId = window.setTimeout(() => {
+      setNow(new Date());
+      intervalId = window.setInterval(() => setNow(new Date()), 1000);
+    }, msToNextSecond);
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId) window.clearInterval(intervalId);
+    };
   }, []);
 
   // Client-side timeline interpolation
@@ -436,9 +453,10 @@ export const DynamicIsland: React.FC = () => {
     return () => window.clearInterval(id);
   }, [media]);
 
-  // Priority order: Quick Share > Settings > Notification > Expanded > Announce > Compact > Idle
+  // Priority order: Quick Share > Clipboard > Settings > Notification > Expanded > Announce > Compact > Idle
   const mode: IslandMode = useMemo(() => {
     if (quickShare) return "quickshare";
+    if (clipboardOpen) return "clipboard";
     if (settingsOpen) return "settings";
     if (activeNotif) return "notification";
     if (!media.hasSession) {
@@ -447,7 +465,15 @@ export const DynamicIsland: React.FC = () => {
     if (hovered) return "expanded";
     if (announcing) return "announce";
     return "compact";
-  }, [quickShare, settingsOpen, activeNotif, media.hasSession, hovered, announcing]);
+  }, [
+    quickShare,
+    clipboardOpen,
+    settingsOpen,
+    activeNotif,
+    media.hasSession,
+    hovered,
+    announcing,
+  ]);
 
   const dims = DIMENSIONS[mode];
   const hidden = fullscreenHidden || userHidden;
@@ -652,7 +678,35 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 2. SETTINGS PANEL VIEW */}
+              {/* 2. CLIPBOARD HISTORY PANEL VIEW */}
+              {mode === "clipboard" && (
+                <motion.div
+                  key="clipboard"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <ClipboardPanel
+                    items={clipboardItems}
+                    onCopy={(id) => {
+                      invoke("clipboard_copy_item", { id }).catch(() => {});
+                    }}
+                    onDelete={(id) => {
+                      invoke("clipboard_delete_item", { id }).catch(() => {});
+                    }}
+                    onClear={() => {
+                      invoke("clipboard_clear_history").catch(() => {});
+                    }}
+                    onClose={() => {
+                      setClipboardOpen(false);
+                      setHovered(false);
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {/* 3. SETTINGS PANEL VIEW */}
               {mode === "settings" && (
                 <motion.div
                   key="settings"
@@ -766,52 +820,60 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 4. IDLE MINIMAL PILL */}
+              {/* 4. IDLE PIXEL CLOCK PILL (HH:MM:SS + DATE) */}
               {mode === "idle" && (
                 <motion.div
                   key="idle"
                   className="view-idle"
-                  initial={{ opacity: 0, scale: 0.92 }}
+                  initial={{ opacity: 0, scale: 0.95 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.92 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <span className="idle-dot" />
-                  <span className="idle-clock">{formatClock(now)}</span>
+                  <PixelClock date={now} />
                 </motion.div>
               )}
 
-              {/* 5. IDLE HOVER */}
+              {/* 5. IDLE HOVER (PIXEL CLOCK + CLIPBOARD & SETTINGS BUTTONS) */}
               {mode === "idle-hover" && (
                 <motion.div
                   key="idle-hover"
                   className="view-idle-hover"
-                  initial={{ opacity: 0, y: 4 }}
+                  initial={{ opacity: 0, y: 3 }}
                   animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -4 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <div className="idle-hover-left">
-                    <Share2 size={14} className="idle-share-icon" />
-                    <div className="idle-hover-text">
-                      <span className="idle-hover-title">Trascina qui per Quick Share</span>
-                      <span className="idle-hover-sub">
-                        {formatShortDate(now)} · {formatClock(now)}
-                      </span>
-                    </div>
-                  </div>
+                  <PixelClock date={now} stacked />
 
-                  <button
-                    type="button"
-                    className="settings-trigger-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSettingsOpen(true);
-                    }}
-                    title="Apri Impostazioni"
-                  >
-                    <Settings size={13} />
-                  </button>
+                  <div className="idle-hover-actions">
+                    <button
+                      type="button"
+                      className="pill-action-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen(false);
+                        setClipboardOpen(true);
+                      }}
+                      title="Cronologia appunti"
+                    >
+                      <ClipboardList size={13} />
+                      {clipboardItems.length > 0 && (
+                        <span className="action-badge">{clipboardItems.length}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="settings-trigger-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setClipboardOpen(false);
+                        setSettingsOpen(true);
+                      }}
+                      title="Apri Impostazioni"
+                    >
+                      <Settings size={13} />
+                    </button>
+                  </div>
                 </motion.div>
               )}
 
@@ -959,17 +1021,35 @@ export const DynamicIsland: React.FC = () => {
                     </div>
 
                     <div className="expanded-right-col">
-                      <button
-                        type="button"
-                        className="settings-trigger-btn"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSettingsOpen(true);
-                        }}
-                        title="Impostazioni"
-                      >
-                        <Settings size={13} />
-                      </button>
+                      <div className="expanded-mini-actions">
+                        <button
+                          type="button"
+                          className="pill-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSettingsOpen(false);
+                            setClipboardOpen(true);
+                          }}
+                          title="Cronologia appunti"
+                        >
+                          <ClipboardList size={12} />
+                          {clipboardItems.length > 0 && (
+                            <span className="action-badge">{clipboardItems.length}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="settings-trigger-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setClipboardOpen(false);
+                            setSettingsOpen(true);
+                          }}
+                          title="Impostazioni"
+                        >
+                          <Settings size={13} />
+                        </button>
+                      </div>
                       <AudioVisualizer
                         levels={levels}
                         isPlaying={media.isPlaying}
