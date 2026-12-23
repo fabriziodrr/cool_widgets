@@ -149,8 +149,11 @@ fn maybe_insert_port(
     own_pid: u32,
     address: String,
 ) {
-    // Skip privileged/system low ports (except 80/443 if dev proxy) and ephemeral ports
+    // Skip privileged/system low ports, ephemeral ports, and our own Tauri dev Vite server (1420/1421)
     if pid <= 4 || pid == own_pid || port < 80 || port >= 49152 {
+        return;
+    }
+    if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
         return;
     }
     if map.contains_key(&port) {
@@ -185,6 +188,7 @@ fn maybe_insert_port(
         "nearby_share",
         "intel_pie_service",
         "antigravity",
+        "cool-widgets",
         "language_server",
         "crashpad_handler",
         "wslrelay",
