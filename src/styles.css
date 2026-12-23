@@ -896,230 +896,259 @@ body,
   transform: rotate(28deg) scale(1.06);
 }
 
-/* --- CLIPBOARD HISTORY PANEL VIEW --- */
+/* --- CLIPBOARD HISTORY PANEL VIEW (SLEEK MINIMALIST) --- */
 .view-clipboard {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  padding: 13px 15px 12px;
+  padding: 12px 13px 10px;
   cursor: default;
 }
 
-.clipboard-header {
+.cb-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  gap: 8px;
+  height: 26px;
+  padding: 0 3px 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.09);
   flex-shrink: 0;
 }
 
-.clipboard-title-wrap {
+.cb-heading {
   display: flex;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #ffffff;
 }
 
-.clipboard-count {
+.cb-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.cb-pill-count {
   padding: 1px 6px;
   border-radius: 999px;
   font-size: 10px;
   font-weight: 700;
-  background: rgba(255, 255, 255, 0.16);
-  color: rgba(255, 255, 255, 0.92);
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.78);
 }
 
-.clipboard-header-actions {
+.cb-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cb-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.cb-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+}
+
+.cb-danger-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+  color: #fca5a5;
+}
+
+.cb-inline-search {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
 }
 
-.clipboard-clear-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.78);
-  font-size: 10.5px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
-}
-
-.clipboard-clear-btn:hover {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: rgba(239, 68, 68, 0.45);
-  color: #fecaca;
-}
-
-.clipboard-search-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  margin-top: 8px;
+.cb-search-ico {
+  color: rgba(255, 255, 255, 0.5);
   flex-shrink: 0;
 }
 
-.clipboard-search-icon {
-  position: absolute;
-  left: 9px;
-  color: rgba(255, 255, 255, 0.5);
-  pointer-events: none;
-}
-
-.clipboard-search-input {
-  width: 100%;
-  padding: 5px 10px 5px 27px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.08);
+.cb-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
   color: #ffffff;
-  font-size: 11.5px;
+  font-size: 12px;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
 }
 
-.clipboard-search-input::placeholder {
-  color: rgba(255, 255, 255, 0.45);
+.cb-search-input::placeholder {
+  color: rgba(255, 255, 255, 0.42);
 }
 
-.clipboard-search-input:focus {
-  border-color: rgba(125, 211, 252, 0.55);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.clipboard-list {
+.cb-list {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 8px;
-  padding-right: 3px;
+  gap: 2px;
+  margin-top: 6px;
+  padding-right: 2px;
 }
 
-.clipboard-list::-webkit-scrollbar {
-  width: 4px;
+.cb-list::-webkit-scrollbar {
+  width: 3px;
 }
 
-.clipboard-list::-webkit-scrollbar-track {
+.cb-list::-webkit-scrollbar-track {
   background: transparent;
 }
 
-.clipboard-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.22);
+.cb-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
 }
 
-.clipboard-empty {
+.cb-empty {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   text-align: center;
-  padding: 20px 14px;
+  padding: 18px 14px;
   font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.58);
-  line-height: 1.4;
-}
-
-.clipboard-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 7px 9px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.07);
-  cursor: pointer;
-  transition: background 0.14s ease, border-color 0.14s ease;
-}
-
-.clipboard-item:hover {
-  background: rgba(255, 255, 255, 0.15);
-  border-color: rgba(255, 255, 255, 0.22);
-}
-
-.clipboard-item.is-copied {
-  background: rgba(16, 185, 129, 0.2);
-  border-color: rgba(52, 211, 153, 0.55);
-}
-
-.clipboard-item-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.clipboard-item-preview {
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.28;
-  color: rgba(255, 255, 255, 0.94);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  word-break: break-word;
-}
-
-.clipboard-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 9.5px;
   color: rgba(255, 255, 255, 0.52);
 }
 
-.clipboard-copied-pill {
-  display: inline-flex;
+.cb-row {
+  display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 3px 7px;
-  border-radius: 999px;
-  background: rgba(16, 185, 129, 0.3);
-  color: #6ee7b7;
-  font-size: 10px;
-  font-weight: 700;
-  flex-shrink: 0;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background 0.12s ease;
 }
 
-.clipboard-del-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.48);
+.cb-row:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.cb-row.is-copied {
+  background: rgba(16, 185, 129, 0.22);
+}
+
+.cb-kind-ico {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
   flex-shrink: 0;
-  opacity: 0;
-  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.72);
 }
 
-.clipboard-item:hover .clipboard-del-btn {
-  opacity: 1;
+.cb-kind-ico.kind-command {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
 }
 
-.clipboard-del-btn:hover {
-  background: rgba(255, 255, 255, 0.18);
+.cb-kind-ico.kind-url {
+  background: rgba(167, 139, 250, 0.16);
+  color: #c4b5fd;
+}
+
+.cb-row.is-copied .cb-kind-ico {
+  background: rgba(16, 185, 129, 0.32);
+  color: #6ee7b7;
+}
+
+.cb-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cb-text.is-mono {
+  font-family: "Cascadia Code", "JetBrains Mono", "Consolas", monospace;
+  font-size: 11.2px;
+  letter-spacing: -0.01em;
+}
+
+.cb-row-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.cb-time {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.45);
+}
+
+.cb-copy-hint {
+  display: none;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.cb-row-del {
+  display: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.55);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cb-row:hover .cb-time {
+  display: none;
+}
+
+.cb-row:hover .cb-copy-hint {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cb-row:hover .cb-row-del {
+  display: inline-flex;
+}
+
+.cb-row-del:hover {
+  background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
+}
+
+.cb-copied-tag {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #6ee7b7;
 }
 
 /* --- SETTINGS PANEL VIEW --- */

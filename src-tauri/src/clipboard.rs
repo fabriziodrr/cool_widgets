@@ -4,7 +4,7 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_HISTORY_ITEMS: usize = 25;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
@@ -40,7 +40,13 @@ impl ClipboardHistoryState {
             return false;
         };
 
-        if !write_clipboard_text(&text) {
+        let owner_hwnd = app
+            .get_webview_window("island")
+            .and_then(|w| w.hwnd().ok())
+            .map(|h| h.0 as isize)
+            .unwrap_or(0);
+
+        if !write_clipboard_text(owner_hwnd, &text) {
             return false;
         }
 
@@ -232,7 +238,7 @@ fn read_clipboard_text() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn write_clipboard_text(text: &str) -> bool {
+fn write_clipboard_text(owner_hwnd_raw: isize, text: &str) -> bool {
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HWND};
     use windows::Win32::System::DataExchange::{
         CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
@@ -241,11 +247,12 @@ fn write_clipboard_text(text: &str) -> bool {
 
     let utf16: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
     let byte_len = utf16.len() * std::mem::size_of::<u16>();
+    let owner_hwnd = HWND(owner_hwnd_raw as *mut core::ffi::c_void);
 
     unsafe {
         let mut opened = false;
-        for _ in 0..5 {
-            if OpenClipboard(HWND::default()).is_ok() {
+        for _ in 0..6 {
+            if OpenClipboard(owner_hwnd).is_ok() {
                 opened = true;
                 break;
             }
@@ -284,6 +291,6 @@ fn write_clipboard_text(text: &str) -> bool {
 }
 
 #[cfg(not(windows))]
-fn write_clipboard_text(_text: &str) -> bool {
+fn write_clipboard_text(_owner_hwnd_raw: isize, _text: &str) -> bool {
     false
 }

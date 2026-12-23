@@ -689,8 +689,13 @@ export const DynamicIsland: React.FC = () => {
                 >
                   <ClipboardPanel
                     items={clipboardItems}
-                    onCopy={(id) => {
-                      invoke("clipboard_copy_item", { id }).catch(() => {});
+                    onCopy={async (id, text) => {
+                      const ok = await invoke<boolean>("clipboard_copy_item", {
+                        id,
+                      }).catch(() => false);
+                      if (!ok && navigator.clipboard?.writeText) {
+                        await navigator.clipboard.writeText(text).catch(() => {});
+                      }
                     }}
                     onDelete={(id) => {
                       invoke("clipboard_delete_item", { id }).catch(() => {});
