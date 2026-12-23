@@ -40,11 +40,7 @@ impl ClipboardHistoryState {
             return false;
         };
 
-        let owner_hwnd = app
-            .get_webview_window("island")
-            .and_then(|w| w.hwnd().ok())
-            .map(|h| h.0 as isize)
-            .unwrap_or(0);
+        let owner_hwnd = island_hwnd_raw(app);
 
         if !write_clipboard_text(owner_hwnd, &text) {
             return false;
@@ -76,6 +72,19 @@ impl ClipboardHistoryState {
             let _ = app.emit("clipboard-history", guard.clone());
         }
     }
+}
+
+#[cfg(windows)]
+fn island_hwnd_raw(app: &AppHandle) -> isize {
+    app.get_webview_window("island")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0)
+}
+
+#[cfg(not(windows))]
+fn island_hwnd_raw(_app: &AppHandle) -> isize {
+    0
 }
 
 fn now_ms() -> u64 {

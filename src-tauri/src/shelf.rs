@@ -135,11 +135,7 @@ impl FileShelfState {
         if !path.exists() {
             return false;
         }
-        let owner_hwnd = app
-            .get_webview_window("island")
-            .and_then(|w| w.hwnd().ok())
-            .map(|h| h.0 as isize)
-            .unwrap_or(0);
+        let owner_hwnd = island_hwnd_raw(app);
         write_files_hdrop_clipboard(owner_hwnd, &[path])
     }
 
@@ -158,13 +154,22 @@ impl FileShelfState {
         if paths.is_empty() {
             return false;
         }
-        let owner_hwnd = app
-            .get_webview_window("island")
-            .and_then(|w| w.hwnd().ok())
-            .map(|h| h.0 as isize)
-            .unwrap_or(0);
+        let owner_hwnd = island_hwnd_raw(app);
         write_files_hdrop_clipboard(owner_hwnd, &paths)
     }
+}
+
+#[cfg(windows)]
+fn island_hwnd_raw(app: &AppHandle) -> isize {
+    app.get_webview_window("island")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0)
+}
+
+#[cfg(not(windows))]
+fn island_hwnd_raw(_app: &AppHandle) -> isize {
+    0
 }
 
 fn now_ms() -> u64 {
