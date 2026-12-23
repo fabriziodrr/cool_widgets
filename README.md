@@ -19,22 +19,27 @@ Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweigh
 
 ## Highlights
 
-- **Spotify & Universal Media Island (Native Windows GSMTC)**
+- **Spotify + Side-by-Side Pixel Clock (Native Windows GSMTC)**
   - Works out of the box with **Spotify**, Chrome/YouTube, Apple Music, Edge, VLC, and any Windows media player — **no OAuth, no API keys, no rate limits**.
-  - Automatic spring pop-out animation on track start/change with **real-time dominant color extraction** from the album cover.
-  - Hover to expand into a full player card with artwork, clickable progress scrubber (`seek`), and **Previous / Play-Pause / Next** controls.
-- **Live Audio Visualizer (WASAPI Loopback)**
-  - Captures system render audio in loopback mode and runs a lightweight 5-band Goertzel frequency analyzer in Rust.
-  - Shuts down completely (**0% CPU**) whenever audio is paused.
-- **Real-Time Windows App Notifications**
-  - Reads live Windows Toast notifications (`wpndatabase.db`, read-only) from WhatsApp, Discord, Telegram, Antigravity, Mail, Chrome, Slack, Teams, VS Code, and more.
-  - Extracts **real native Windows application icons** via Shell (`shell:AppsFolder` + `IShellItemImageFactory`) + contact avatars from toast XML payloads, with **configurable auto-dismiss duration (2s–12s)** and a live countdown hairline.
+  - Side-by-side layout displaying Spotify + live audio bars next to a compact ticking pixel clock, expanding on hover with artwork, clickable seek bar, and controls.
+- **Volume OSD & macOS-Style Mic/Camera Privacy Dots**
+  - Adjusting system volume or mute pops a sleek interactive glass volume bar right inside the pill.
+  - Real-time orange (microphone) and green (webcam) privacy dots via Windows `CapabilityAccessManager`, with tooltip showing which app is capturing.
+- **Pomodoro / Focus Timer (`⏱`)**
+  - Built-in focus timer (`5m / 15m / 25m / 45m` + `±1m`) with live mini countdown chip, chime sound, and illuminated shake alert on completion.
+- **Clipboard History (`📋` · `Alt + V`)**
+  - Native Windows clipboard watcher (`GetClipboardSequenceNumber` + `CF_UNICODETEXT`), instant global `Alt + V` hotkey, Raycast-style compact rows with command/URL/text icons, search filter, and 1-click re-copy.
+- **Real-Time Windows App Notifications (Zero Duplicates)**
+  - Reads live Windows Toast notifications (`wpndatabase.db`) with **real native Windows app icons** via `IShellItemImageFactory`, illuminated rim + shake alert, configurable duration (`2s–12s`), and built-in **Windows native banner suppressor** so notifications never appear twice.
+- **Animated 5×7 Pixel Matrix Clock & Date (IT/EN)**
+  - Glowing dot-matrix clock with animated seconds (`24h` in Italian, `12h AM/PM` in English), 3×5 pixel date, and **6 selectable OLED color palettes**.
 - **Built-In Settings Panel (`⚙`)**
-  - Open directly from the pill or System Tray to configure **Theme** (`Glass` / `Solid`), **Base Position** (`Left` / `Center` / `Right`), **Notification Duration** (`2s–12s` + instant test button), and **Auto-Hide in Fullscreen** — all persisted automatically.
-- **Animated 5×7 Pixel Matrix Clock & Date (Idle Mode)**
-  - Retro-futuristic glowing dot-matrix pixel clock with live **animated per-digit seconds** (`HH:MM:SS`), pulsing colons, and crisp 3×5 pixel date (`MER 23 DIC`) whenever Spotify isn't playing.
-- **Clipboard Text History (`📋`)**
-  - Native Windows clipboard watcher (`GetClipboardSequenceNumber` + `CF_UNICODETEXT`, 0% idle CPU) storing the last 25 copied text snippets with instant deduplication, search filter, 1-click re-copy, and item deletion.
+  - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Clock Color**, **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
+- **Dual Drop Zone: Quick Share (Android) & File Shelf (`📦`)**
+  - Drag any file(s) onto the pill to reveal two side-by-side drop zones: drop left for **Google Quick Share** (Android), or drop right to park files on the **File Shelf**.
+  - Click any parked file to copy the real file (`CF_HDROP`) to Windows Clipboard for instant `Ctrl+V` into Explorer, Discord, Mail, or Desktop, or reveal/send to Android with 1 click.
+- **Dev Ports Monitor (`>_`)**
+  - Reads active local TCP listeners natively via Win32 `GetExtendedTcpTable` (Vite, Next.js, Node, Python, Rust, Docker, Postgres, etc.) — click to open `http://localhost:<port>` or stop the process with 1 click.
 - **Instant Drag & Drop to Android via Quick Share**
   - Drag any file(s) from File Explorer or Desktop straight onto the pill bar.
   - Automatically blooms into a **Quick Share** drop zone and launches **Google Quick Share for Windows** directly onto the Android send screen (`--files-from=context-menu`).
@@ -114,8 +119,8 @@ cool_widgets/
 
 Grab the latest pre-built Windows installer or standalone portable `.exe` from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
 
-- **`Cool Widgets_0.1.0_x64-setup.exe`** — Recommended Windows installer (NSIS)
-- **`Cool Widgets_0.1.0_x64_en-US.msi`** — Windows MSI package
+- **`Cool Widgets_0.2.0_x64-setup.exe`** — Recommended Windows installer (NSIS)
+- **`Cool Widgets_0.2.0_x64_en-US.msi`** — Windows MSI package
 - **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
 
 ---
@@ -172,12 +177,15 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 - [x] Drag & Drop file sharing via Google Quick Share (Android)
 - [x] Frosted Glass & Solid matte themes
 - [x] Draggable Left / Center / Right snap positioning
-- [x] Animated 5×7 pixel matrix clock with seconds & date
-- [x] Clipboard text history panel with search & 1-click re-copy
+- [x] Animated 5×7 pixel matrix clock with seconds, date, IT/EN formats & 6 color palettes
+- [x] Clipboard text history (`Alt + V`) with search & 1-click re-copy
+- [x] Volume OSD & macOS-style Mic/Camera privacy indicator dots
+- [x] Built-in Pomodoro / Focus timer with chime & alert
+- [x] Start with Windows autostart toggle & duplicate Windows toast suppressor
+- [x] File Shelf (dual drop zone with Quick Share + native `CF_HDROP` file copy)
+- [x] Dev Ports Monitor (`localhost` live server list with 1-click open & kill)
 - [ ] System stats mini-widget (CPU / RAM / GPU / Battery)
-- [ ] Volume & Brightness custom glass OSD
-- [ ] Weather & Pomodoro timer modes
-- [ ] Multi-monitor selector & auto-start on Windows boot
+- [ ] Multi-monitor selector & live Weather widget
 
 ---
 
