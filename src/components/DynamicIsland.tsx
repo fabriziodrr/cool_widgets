@@ -26,15 +26,19 @@ import {
   ClipboardEntry,
   ClockColorPreset,
   ClockStyle,
+  DEFAULT_LIQUID_GLASS,
   DEFAULT_MEDIA_STATE,
   DevPortEntry,
   IslandMode,
+  LiquidGlassSettings,
   MediaState,
   PillPosition,
   PillTheme,
   PrivacyStatus,
   QuickShareDragPayload,
   ShelfItem,
+  UI_FONT_STACKS,
+  UiFontPreset,
   VolumeState,
 } from "../types/media";
 import { AppIcon } from "./AppIcon";
@@ -46,6 +50,11 @@ import { PixelClock, PixelCountdown } from "./PixelClock";
 import { PomodoroPanel } from "./PomodoroPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { ShelfPanel } from "./ShelfPanel";
+import {
+  GlassLayer,
+  followGlass,
+  type GlassOptics,
+} from "./liquid-glass/glass-layer";
 
 const THEME_STORAGE_KEY = "cool-widgets-theme";
 const POSITION_STORAGE_KEY = "cool-widgets-position";
@@ -55,6 +64,8 @@ const SUPPRESS_BANNERS_STORAGE_KEY = "cool-widgets-suppress-win-banners";
 const LOCALE_STORAGE_KEY = "cool-widgets-locale";
 const CLOCK_COLOR_STORAGE_KEY = "cool-widgets-clock-color";
 const CLOCK_STYLE_STORAGE_KEY = "cool-widgets-clock-style";
+const UI_FONT_STORAGE_KEY = "cool-widgets-ui-font";
+const LIQUID_GLASS_STORAGE_KEY = "cool-widgets-liquid-glass-v3";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
   idle: { width: 256, height: 36, radius: 19 },
@@ -138,8 +149,32 @@ export const DynamicIsland: React.FC = () => {
 
   const [clockStyle, setClockStyle] = useState<ClockStyle>(() => {
     const saved = window.localStorage.getItem(CLOCK_STYLE_STORAGE_KEY);
-    if (saved === "minimal" || saved === "mono") return saved;
+    if (
+      saved === "dots" ||
+      saved === "segment" ||
+      saved === "minimal" ||
+      saved === "mono" ||
+      saved === "serif" ||
+      saved === "thin"
+    ) {
+      return saved;
+    }
     return "pixel";
+  });
+
+  const [uiFont, setUiFont] = useState<UiFontPreset>(() => {
+    const saved = window.localStorage.getItem(UI_FONT_STORAGE_KEY);
+    if (
+      saved === "inter" ||
+      saved === "grotesk" ||
+      saved === "rounded" ||
+      saved === "mono" ||
+      saved === "serif" ||
+      saved === "condensed"
+    ) {
+      return saved;
+    }
+    return "system";
   });
 
   const [clockColor, setClockColor] = useState<ClockColorPreset>(() => {
@@ -179,6 +214,22 @@ export const DynamicIsland: React.FC = () => {
   });
 
   const [autostart, setAutostart] = useState(false);
+
+  const [liquidGlass, setLiquidGlass] = useState<LiquidGlassSettings>(() => {
+    try {
+      const raw = window.localStorage.getItem(LIQUID_GLASS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<LiquidGlassSettings>;
+        return { ...DEFAULT_LIQUID_GLASS, ...parsed };
+      }
+    } catch {
+      // Ignore invalid stored config
+    }
+    return { ...DEFAULT_LIQUID_GLASS };
+  });
+
+  const backdropCanvasRef = useRef<HTMLCanvasElement>(null);
+  const backdropImgRef = useRef<HTMLImageElement | null>(null);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
@@ -251,6 +302,15 @@ export const DynamicIsland: React.FC = () => {
     window.localStorage.setItem(CLOCK_STYLE_STORAGE_KEY, next);
   }, []);
 
+  const applyUiFont = useCallback((next: UiFontPreset) => {
+    setUiFont(next);
+    window.localStorage.setItem(UI_FONT_STORAGE_KEY, next);
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--ui-font", UI_FONT_STACKS[uiFont]);
+  }, [uiFont]);
+
   const applyClockColor = useCallback((next: ClockColorPreset) => {
     setClockColor(next);
     window.localStorage.setItem(CLOCK_COLOR_STORAGE_KEY, next);
@@ -278,6 +338,113 @@ export const DynamicIsland: React.FC = () => {
     setNotifDurationSecs(clamped);
     window.localStorage.setItem(NOTIF_DURATION_STORAGE_KEY, String(clamped));
   }, []);
+
+  const updateLiquidGlass = useCallback((patch: Partial<LiquidGlassSettings>) => {
+    setLiquidGlass((prev) => {
+      const next = { ...prev, ...patch };
+      window.localStorage.setItem(LIQUID_GLASS_STORAGE_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const resetLiquidGlass = useCallback(() => {
+    const fresh = { ...DEFAULT_LIQUID_GLASS };
+    setLiquidGlass(fresh);
+    window.localStorage.setItem(LIQUID_GLASS_STORAGE_KEY, JSON.stringify(fresh));
+  }, []);
+
+  // Sync Rust Windows desktop backdrop capture with Glass theme & liveDesktop setting
+  useEffect(() => {
+    invoke("set_backdrop_mode", {
+      active: theme === "glass",
+      liveDesktop: liquidGlass.liveDesktop,
+    }).catch(() => {});
+  }, [theme, liquidGlass.liveDesktop]);
+
+  // Receive live Windows desktop / wallpaper frames from Rust and paint onto hidden backdrop canvas
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+
+    if (!backdropImgRef.current) {
+      backdropImgRef.current = new Image();
+      backdropImgRef.current.decoding = "async";
+    }
+
+    listen<string>("desktop-backdrop", (e) => {
+      if (disposed || !e.payload) return;
+      const img = backdropImgRef.current;
+      const canvas = backdropCanvasRef.current;
+      if (!img || !canvas) return;
+
+      img.onload = () => {
+        if (disposed) return;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        pillRef.current?.dispatchEvent(new Event("glass-measure"));
+      };
+      img.src = e.payload;
+    })
+      .then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
+
+  const glassOptics = useMemo<GlassOptics>(
+    () => ({
+      tintColor: liquidGlass.tintColor,
+      borderColor: liquidGlass.borderColor,
+      borderAlpha: liquidGlass.borderAlpha,
+      borderWidth: liquidGlass.borderWidth,
+      outlineColor: liquidGlass.outlineColor,
+      outlineAlpha: liquidGlass.outlineAlpha,
+      outlineWidth: liquidGlass.outlineWidth,
+      frostMix: liquidGlass.frostMix,
+      frostEdge: liquidGlass.frostEdge,
+      saturation: liquidGlass.saturation,
+      clearBlur: liquidGlass.clearBlur,
+      clearBlurEdge: liquidGlass.clearBlurEdge,
+      refraction: liquidGlass.refraction,
+      bendMode: liquidGlass.bendMode,
+      bendDepth: liquidGlass.bendDepth,
+      bendCurve: liquidGlass.bendCurve,
+      dispersion: liquidGlass.dispersion,
+      magnify: liquidGlass.magnify,
+      zoom: liquidGlass.zoom,
+      rimShine: liquidGlass.rimShine,
+      light: liquidGlass.light,
+      rim: liquidGlass.rim,
+      rimWidth: liquidGlass.rimWidth,
+      bevel: liquidGlass.bevel,
+      fresnel: liquidGlass.fresnel,
+      inner: liquidGlass.inner,
+      reflection: liquidGlass.reflection,
+      caustic: liquidGlass.caustic,
+      mirror: liquidGlass.mirror,
+      cursorLight: liquidGlass.cursorLight,
+      shadow: liquidGlass.shadow,
+      shadowSoftness: liquidGlass.shadowSoftness,
+      shadowOffset: liquidGlass.shadowOffset,
+      shadowFlush: liquidGlass.shadowFlush,
+      dark: {
+        tint: liquidGlass.tint,
+        tintColor: liquidGlass.tintColor,
+        borderColor: liquidGlass.borderColor,
+        borderAlpha: liquidGlass.borderAlpha,
+        outlineColor: liquidGlass.outlineColor,
+        outlineAlpha: liquidGlass.outlineAlpha,
+      },
+    }),
+    [liquidGlass]
+  );
 
   const applyAutoHide = useCallback((enabled: boolean, syncBackend = true) => {
     setAutoHideFullscreen(enabled);
@@ -792,10 +959,18 @@ export const DynamicIsland: React.FC = () => {
 
     const el = pillRef.current;
     if (!el) return;
-    const ro = new ResizeObserver(() => syncHitBox());
+    if (theme === "glass") {
+      followGlass(el);
+    }
+    const ro = new ResizeObserver(() => {
+      syncHitBox();
+      if (theme === "glass") {
+        el.dispatchEvent(new Event("glass-measure"));
+      }
+    });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [dims.width, dims.height, position, syncHitBox]);
+  }, [dims.width, dims.height, dims.radius, position, theme, mode, syncHitBox]);
 
   const handleMouseEnter = () => {
     if (leaveTimerRef.current) {
@@ -862,8 +1037,18 @@ export const DynamicIsland: React.FC = () => {
 
   return (
     <div className={`island-stage align-${position}`}>
+      {/* Live Windows desktop / wallpaper texture for WebGL2 Liquid Glass refraction (0px visible on screen, 100% readable by dom-snapshot) */}
+      <canvas
+        ref={backdropCanvasRef}
+        id="desktop-backdrop"
+        className="desktop-backdrop-canvas"
+        width={460}
+        height={472}
+        aria-hidden="true"
+      />
       <motion.div
         ref={pillRef}
+        data-glass-host={theme === "glass" ? "" : undefined}
         className={`pill-shell theme-${theme} mode-${mode} ${dragPreviewZone ? "is-dragging" : ""}`}
         onPointerDown={handlePillPointerDown}
         onMouseEnter={handleMouseEnter}
@@ -917,33 +1102,45 @@ export const DynamicIsland: React.FC = () => {
           {
             "--accent-rgb": `${r}, ${g}, ${b}`,
             "--accent2-rgb": `${r2}, ${g2}, ${b2}`,
+            ...(theme === "glass"
+              ? {
+                  backgroundColor: liquidGlass.tintColor,
+                  backgroundImage: "none",
+                }
+              : {}),
           } as React.CSSProperties
         }
       >
-        {/* Frosted glass crystal sheen + micro-grain (only visible in glass theme) */}
+        {/* bilalgursen/liquid-glass real WebGL2 refracting glass layer (MUST be first child of data-glass-host) */}
         {theme === "glass" && (
-          <>
-            <div className="glass-crystal-sheen" aria-hidden="true" />
-            <div className="glass-frost-grain" aria-hidden="true" />
-            <div className="glass-rim" aria-hidden="true" />
-          </>
+          <GlassLayer
+            material={liquidGlass.material}
+            tint={liquidGlass.tint}
+            blur={liquidGlass.blur}
+            backdrop=".island-stage"
+            restHeight={liquidGlass.edgeScale}
+            swell={liquidGlass.swell}
+            pull={false}
+            optics={glassOptics}
+          />
         )}
 
-        {/* Clean neutral light sweep on track change or notification */}
-        <AnimatePresence>
-          {shimmerKey > 0 && (
-            <motion.div
-              key={shimmerKey}
-              className="pill-shimmer"
-              initial={{ x: "-120%", opacity: 0.9 }}
-              animate={{ x: "230%", opacity: 0 }}
-              transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
-            />
-          )}
-        </AnimatePresence>
+        <div className="pill-clip-inner">
+          {/* Clean neutral light sweep on track change or notification */}
+          <AnimatePresence>
+            {shimmerKey > 0 && (
+              <motion.div
+                key={shimmerKey}
+                className="pill-shimmer"
+                initial={{ x: "-120%", opacity: 0.9 }}
+                animate={{ x: "230%", opacity: 0 }}
+                transition={{ duration: 0.95, ease: [0.22, 1, 0.36, 1] }}
+              />
+            )}
+          </AnimatePresence>
 
-        {/* Content layer */}
-        <div className="island-content">
+          {/* Content layer */}
+          <div className="island-content">
           {dragPreviewZone ? (
             <div className="view-drag-snap">
               <MoveHorizontal size={14} />
@@ -1062,6 +1259,9 @@ export const DynamicIsland: React.FC = () => {
                     }}
                     onCopyAll={async () => {
                       await invoke("shelf_copy_all").catch(() => {});
+                    }}
+                    onStartDrag={(id) => {
+                      invoke("shelf_start_drag", { id }).catch(() => {});
                     }}
                     onSendQuickShare={(id) => {
                       invoke("shelf_send_quickshare", { id }).catch(() => {});
@@ -1266,21 +1466,26 @@ export const DynamicIsland: React.FC = () => {
                     locale={locale}
                     theme={theme}
                     clockStyle={clockStyle}
+                    uiFont={uiFont}
                     clockColor={clockColor}
                     position={position}
                     notifDurationSecs={notifDurationSecs}
                     suppressWindowsBanners={suppressWindowsBanners}
                     autoHideFullscreen={autoHideFullscreen}
                     autostart={autostart}
+                    liquidGlass={liquidGlass}
                     onLocaleChange={applyLocale}
                     onThemeChange={(t) => applyTheme(t, true)}
                     onClockStyleChange={applyClockStyle}
+                    onUiFontChange={applyUiFont}
                     onClockColorChange={applyClockColor}
                     onPositionChange={(p) => applyPosition(p, true, true)}
                     onNotifDurationChange={applyNotifDuration}
                     onSuppressWindowsBannersChange={applySuppressBanners}
                     onAutoHideChange={(v) => applyAutoHide(v, true)}
                     onAutostartChange={applyAutostart}
+                    onLiquidGlassChange={updateLiquidGlass}
+                    onLiquidGlassReset={resetLiquidGlass}
                     onTestNotification={() => {
                       setSettingsOpen(false);
                       setHovered(false);
@@ -1827,6 +2032,7 @@ export const DynamicIsland: React.FC = () => {
               )}
             </>
           )}
+          </div>
         </div>
       </motion.div>
     </div>

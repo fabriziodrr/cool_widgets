@@ -12,8 +12,23 @@ export interface Translations {
     themeSolid: string;
     clockStyle: string;
     clockStylePixel: string;
+    clockStyleDots: string;
+    clockStyleSegment: string;
     clockStyleMinimal: string;
     clockStyleMono: string;
+    clockStyleSerif: string;
+    clockStyleThin: string;
+    uiFont: string;
+    previewLabel: string;
+    previewSampleTitle: string;
+    previewSampleSub: string;
+    fontSystem: string;
+    fontInter: string;
+    fontGrotesk: string;
+    fontRounded: string;
+    fontMono: string;
+    fontSerif: string;
+    fontCondensed: string;
     clockColor: string;
     position: string;
     posLeft: string;
@@ -26,6 +41,65 @@ export interface Translations {
     autoHideFullscreen: string;
     autostart: string;
     closeTitle: string;
+    tabGeneral: string;
+    tabLiquidGlass: string;
+    lgReset: string;
+    lgSwitchToGlassHint: string;
+    lgSectionPresets: string;
+    lgSectionSurface: string;
+    lgSectionRefraction: string;
+    lgSectionLighting: string;
+    lgSectionBorderShadow: string;
+    lgPresetLiquid: string;
+    lgPresetCrystal: string;
+    lgPresetFrosted: string;
+    lgPresetTinted: string;
+    lgLiveDesktop: string;
+    lgLiveDesktopHint: string;
+    lgMaterial: string;
+    lgMaterialClear: string;
+    lgMaterialTinted: string;
+    lgBendMode: string;
+    lgBendEdge: string;
+    lgBendRadial: string;
+    lgBendBezel: string;
+    lgTintColor: string;
+    lgTint: string;
+    lgBlur: string;
+    lgSaturation: string;
+    lgFrostMix: string;
+    lgFrostEdge: string;
+    lgRefraction: string;
+    lgBendDepth: string;
+    lgBendCurve: string;
+    lgEdgeScale: string;
+    lgDispersion: string;
+    lgMagnify: string;
+    lgZoom: string;
+    lgClearBlur: string;
+    lgClearBlurEdge: string;
+    lgLight: string;
+    lgRim: string;
+    lgRimWidth: string;
+    lgRimShine: string;
+    lgBevel: string;
+    lgFresnel: string;
+    lgInner: string;
+    lgReflection: string;
+    lgCaustic: string;
+    lgMirror: string;
+    lgCursorLight: string;
+    lgSwell: string;
+    lgBorderColor: string;
+    lgBorderAlpha: string;
+    lgBorderWidth: string;
+    lgOutlineColor: string;
+    lgOutlineAlpha: string;
+    lgOutlineWidth: string;
+    lgShadow: string;
+    lgShadowSoftness: string;
+    lgShadowOffset: string;
+    lgShadowFlush: string;
   };
   timer: {
     title: string;
@@ -131,8 +205,23 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       themeSolid: "Solido",
       clockStyle: "Stile orologio",
       clockStylePixel: "Pixel",
+      clockStyleDots: "Dots",
+      clockStyleSegment: "7-Seg",
       clockStyleMinimal: "Clean",
       clockStyleMono: "Mono",
+      clockStyleSerif: "Serif",
+      clockStyleThin: "Thin",
+      uiFont: "Font testi",
+      previewLabel: "ANTEPRIMA LIVE",
+      previewSampleTitle: "Cool Widgets",
+      previewSampleSub: "Notifiche, Spotify e testi UI · 0123456789",
+      fontSystem: "Sistema",
+      fontInter: "Inter",
+      fontGrotesk: "Grotesk",
+      fontRounded: "Rounded",
+      fontMono: "Mono",
+      fontSerif: "Serif",
+      fontCondensed: "Compact",
       clockColor: "Colore orologio",
       position: "Posizione",
       posLeft: "Sinistra",
@@ -145,6 +234,65 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       autoHideFullscreen: "Nascondi in Fullscreen",
       autostart: "Avvio con Windows",
       closeTitle: "Chiudi impostazioni (Esc)",
+      tabGeneral: "Generale",
+      tabLiquidGlass: "Liquid Glass",
+      lgReset: "Reset",
+      lgSwitchToGlassHint: "Attiva il tema Glass per vedere l'effetto live",
+      lgSectionPresets: "PRESET & SORGENTE",
+      lgSectionSurface: "SUPERFICIE & TINTA",
+      lgSectionRefraction: "RIFRAZIONE & LENTE",
+      lgSectionLighting: "LUCE & RIFLESSI",
+      lgSectionBorderShadow: "BORDO, CONTORNO & OMBRA",
+      lgPresetLiquid: "Liquid",
+      lgPresetCrystal: "Crystal",
+      lgPresetFrosted: "Frosted",
+      lgPresetTinted: "Tinted",
+      lgLiveDesktop: "Rifrazione desktop live",
+      lgLiveDesktopHint: "OFF = sfondo desktop (per screenshot)",
+      lgMaterial: "Materiale",
+      lgMaterialClear: "Clear",
+      lgMaterialTinted: "Tinted",
+      lgBendMode: "Tipo lente",
+      lgBendEdge: "Edge",
+      lgBendRadial: "Radial",
+      lgBendBezel: "Bezel",
+      lgTintColor: "Colore vetro",
+      lgTint: "Opacità tinta",
+      lgBlur: "Sfocatura (Blur)",
+      lgSaturation: "Saturazione",
+      lgFrostMix: "Mix satinatura",
+      lgFrostEdge: "Satinatura bordo",
+      lgRefraction: "Intensità rifrazione",
+      lgBendDepth: "Estensione rifrazione",
+      lgBendCurve: "Caduta ai lati",
+      lgEdgeScale: "Scala bordo vetro",
+      lgDispersion: "Dispersione RGB",
+      lgMagnify: "Ingrandimento",
+      lgZoom: "Zoom centrale",
+      lgClearBlur: "Blur centro (clear)",
+      lgClearBlurEdge: "Blur bordo (clear)",
+      lgLight: "Intensità luce",
+      lgRim: "Luminosità bordo",
+      lgRimWidth: "Spessore bordo (Rim)",
+      lgRimShine: "Brillantezza bezel",
+      lgBevel: "Smusso (Bevel)",
+      lgFresnel: "Bagliore Fresnel",
+      lgInner: "Ombreggiatura interna",
+      lgReflection: "Riflesso superiore",
+      lgCaustic: "Caustica calda",
+      lgMirror: "Specchio bordi",
+      lgCursorLight: "Luce che segue il cursore",
+      lgSwell: "Effetto gel al passaggio",
+      lgBorderColor: "Colore bordo",
+      lgBorderAlpha: "Opacità bordo",
+      lgBorderWidth: "Spessore bordo",
+      lgOutlineColor: "Colore contorno",
+      lgOutlineAlpha: "Opacità contorno",
+      lgOutlineWidth: "Spessore contorno",
+      lgShadow: "Ombra",
+      lgShadowSoftness: "Morbidezza ombra",
+      lgShadowOffset: "Distanza ombra",
+      lgShadowFlush: "Ombra aderente",
     },
     timer: {
       title: "Timer / Pomodoro",
@@ -204,7 +352,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       zoneShelfSub: "Parcheggia qui",
       parkedTitle: (n) =>
         n === 1 ? "File parcheggiato nello scaffale" : `${n} file parcheggiati nello scaffale`,
-      parkedSub: "Clicca un file nello scaffale per copiarlo con Ctrl+V",
+      parkedSub: "Clicca per copiare (Ctrl+V) o trascina in RustyFiles / app",
     },
     shelf: {
       title: "Scaffale",
@@ -213,10 +361,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       empty: "Trascina file sul lato destro della pillola per parcheggiarli qui",
       copyAllTitle: "Copia tutti i file (Ctrl+V)",
       clearTitle: "Svuota scaffale",
-      clickToCopy: "Clicca per copiare il file (pronto per Ctrl+V)",
+      clickToCopy: "Clicca per copiare (Ctrl+V) o trascina verso RustyFiles / altre app",
       copied: "Copiato",
       sendAndroidTitle: "Invia ad Android con Quick Share",
-      revealTitle: "Mostra in Esplora File",
+      revealTitle: "Mostra nella cartella (RustyFiles / Esplora)",
       removeTitle: "Rimuovi dallo scaffale",
       folderLabel: "Cartella",
     },
@@ -250,8 +398,23 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       themeSolid: "Solid",
       clockStyle: "Clock style",
       clockStylePixel: "Pixel",
+      clockStyleDots: "Dots",
+      clockStyleSegment: "7-Seg",
       clockStyleMinimal: "Clean",
       clockStyleMono: "Mono",
+      clockStyleSerif: "Serif",
+      clockStyleThin: "Thin",
+      uiFont: "Text font",
+      previewLabel: "LIVE PREVIEW",
+      previewSampleTitle: "Cool Widgets",
+      previewSampleSub: "Notifications, Spotify & UI text · 0123456789",
+      fontSystem: "System",
+      fontInter: "Inter",
+      fontGrotesk: "Grotesk",
+      fontRounded: "Rounded",
+      fontMono: "Mono",
+      fontSerif: "Serif",
+      fontCondensed: "Compact",
       clockColor: "Clock color",
       position: "Position",
       posLeft: "Left",
@@ -264,6 +427,65 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       autoHideFullscreen: "Hide in Fullscreen",
       autostart: "Start with Windows",
       closeTitle: "Close settings (Esc)",
+      tabGeneral: "General",
+      tabLiquidGlass: "Liquid Glass",
+      lgReset: "Reset",
+      lgSwitchToGlassHint: "Switch theme to Glass to preview live",
+      lgSectionPresets: "PRESETS & SOURCE",
+      lgSectionSurface: "SURFACE & TINT",
+      lgSectionRefraction: "REFRACTION & LENS",
+      lgSectionLighting: "LIGHTING & REFLECTIONS",
+      lgSectionBorderShadow: "BORDER, OUTLINE & SHADOW",
+      lgPresetLiquid: "Liquid",
+      lgPresetCrystal: "Crystal",
+      lgPresetFrosted: "Frosted",
+      lgPresetTinted: "Tinted",
+      lgLiveDesktop: "Live desktop refraction",
+      lgLiveDesktopHint: "OFF = wallpaper backdrop (screenshot-safe)",
+      lgMaterial: "Material",
+      lgMaterialClear: "Clear",
+      lgMaterialTinted: "Tinted",
+      lgBendMode: "Bend mode",
+      lgBendEdge: "Edge",
+      lgBendRadial: "Radial",
+      lgBendBezel: "Bezel",
+      lgTintColor: "Glass tint color",
+      lgTint: "Tint opacity",
+      lgBlur: "Frost blur",
+      lgSaturation: "Saturation",
+      lgFrostMix: "Frost mix",
+      lgFrostEdge: "Edge frost",
+      lgRefraction: "Refraction strength",
+      lgBendDepth: "Refraction reach",
+      lgBendCurve: "Edge falloff",
+      lgEdgeScale: "Glass edge scale",
+      lgDispersion: "RGB dispersion",
+      lgMagnify: "Magnify",
+      lgZoom: "Center zoom",
+      lgClearBlur: "Clear center blur",
+      lgClearBlurEdge: "Clear edge blur",
+      lgLight: "Lighting strength",
+      lgRim: "Rim brightness",
+      lgRimWidth: "Rim thickness",
+      lgRimShine: "Bezel shine",
+      lgBevel: "Bevel width",
+      lgFresnel: "Fresnel glow",
+      lgInner: "Inner shading",
+      lgReflection: "Top reflection",
+      lgCaustic: "Warm caustic",
+      lgMirror: "Rim mirror",
+      lgCursorLight: "Cursor-tracking light",
+      lgSwell: "Gel swell on hover",
+      lgBorderColor: "Border color",
+      lgBorderAlpha: "Border opacity",
+      lgBorderWidth: "Border width",
+      lgOutlineColor: "Outline color",
+      lgOutlineAlpha: "Outline opacity",
+      lgOutlineWidth: "Outline width",
+      lgShadow: "Drop shadow",
+      lgShadowSoftness: "Shadow softness",
+      lgShadowOffset: "Shadow offset",
+      lgShadowFlush: "Flush shadow",
     },
     timer: {
       title: "Timer / Pomodoro",
@@ -323,7 +545,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       zoneShelfSub: "Park files here",
       parkedTitle: (n) =>
         n === 1 ? "File parked on Shelf" : `${n} files parked on Shelf`,
-      parkedSub: "Click any file on Shelf to copy it for Ctrl+V",
+      parkedSub: "Click to copy (Ctrl+V) or drag into RustyFiles / apps",
     },
     shelf: {
       title: "File Shelf",
@@ -332,10 +554,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       empty: "Drag files onto the right side of the pill to park them here",
       copyAllTitle: "Copy all files (Ctrl+V)",
       clearTitle: "Clear shelf",
-      clickToCopy: "Click to copy file (ready for Ctrl+V)",
+      clickToCopy: "Click to copy (Ctrl+V) or drag directly into RustyFiles / apps",
       copied: "Copied",
       sendAndroidTitle: "Send to Android via Quick Share",
-      revealTitle: "Reveal in Explorer",
+      revealTitle: "Show in folder (RustyFiles / Explorer)",
       removeTitle: "Remove from shelf",
       folderLabel: "Folder",
     },
