@@ -234,22 +234,49 @@ pub fn begin_interactive_pill_drag(
 }
 
 #[cfg(windows)]
+fn remove_from_windows_taskbar(hwnd: windows::Win32::Foundation::HWND) {
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::{ITaskbarList, TaskbarList};
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if let Ok(tb) = CoCreateInstance::<_, ITaskbarList>(&TaskbarList, None, CLSCTX_INPROC_SERVER)
+        {
+            if tb.HrInit().is_ok() {
+                let _ = tb.DeleteTab(hwnd);
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_APPWINDOW,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
+
+    let _ = window.set_skip_taskbar(true);
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0 as isize as *mut core::ffi::c_void);
+        let hwnd_raw = raw_hwnd.0 as isize;
         unsafe {
+            // Hide before changing GWL_EXSTYLE so Windows Explorer Shell drops any taskbar button
+            let _ = ShowWindow(hwnd, SW_HIDE);
+
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let new_style = (ex_style & !(WS_EX_APPWINDOW.0 as isize))
                 | (WS_EX_TOOLWINDOW.0 as isize)
                 | (WS_EX_TOPMOST.0 as isize);
             let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
+
+            remove_from_windows_taskbar(hwnd);
+
             let _ = SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
@@ -259,7 +286,37 @@ pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
+
+        // Re-assert taskbar removal once WebView2 finishes mounting (prevents late taskbar re-registration)
+        let win_clone = window.clone();
+        std::thread::spawn(move || {
+            for delay_ms in [350u64, 1200] {
+                std::thread::sleep(Duration::from_millis(delay_ms));
+                let _ = win_clone.set_skip_taskbar(true);
+                let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
+                unsafe {
+                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                    let wanted = (ex & !(WS_EX_APPWINDOW.0 as isize))
+                        | (WS_EX_TOOLWINDOW.0 as isize)
+                        | (WS_EX_TOPMOST.0 as isize);
+                    if ex != wanted {
+                        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
+                        let _ = SetWindowPos(
+                            hwnd,
+                            HWND_TOPMOST,
+                            0,
+                            0,
+                            0,
+                            0,
+                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                        );
+                    }
+                }
+                remove_from_windows_taskbar(hwnd);
+            }
+        });
     }
 }
 
@@ -268,6 +325,7 @@ pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
     let _ = window.set_always_on_top(true);
     let _ = window.set_visible_on_all_workspaces(true);
     let _ = window.set_skip_taskbar(true);
+    let _ = window.show();
 }
 
 #[cfg(windows)]

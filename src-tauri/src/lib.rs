@@ -494,6 +494,9 @@ pub fn run() {
 
     tauri::Builder::default()
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+
             let handle = app.handle().clone();
 
             // 1. Setup overlay window position, styles & Dual Drop Zone (Quick Share | File Shelf)
