@@ -26,6 +26,10 @@ struct QuickShareDragPayload {
     installed: bool,
 }
 
+struct NotificationSettingsState {
+    suppress_native_banners: Arc<std::sync::atomic::AtomicBool>,
+}
+
 struct TrayMenuState {
     glass_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     solid_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
@@ -147,6 +151,16 @@ fn set_auto_hide_fullscreen(
 ) {
     overlay.auto_hide_fullscreen.store(enabled, Ordering::Relaxed);
     tray.sync_autohide_check(enabled);
+}
+
+#[tauri::command]
+fn set_suppress_windows_banners(
+    state: State<'_, NotificationSettingsState>,
+    enabled: bool,
+) {
+    state
+        .suppress_native_banners
+        .store(enabled, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -301,8 +315,12 @@ pub fn run() {
             audio::start_audio_visualizer(handle.clone(), Arc::clone(&media_state.is_playing_flag));
             app.manage(media_state);
 
-            // 3. Start Windows App Notifications listener (wpndatabase.db + real Windows Shell icons)
-            notifications::start_notification_listener(handle.clone());
+            // 3. Start Windows App Notifications listener (wpndatabase.db + real Windows Shell icons + native banner suppressor)
+            let suppress_native = Arc::new(std::sync::atomic::AtomicBool::new(true));
+            app.manage(NotificationSettingsState {
+                suppress_native_banners: Arc::clone(&suppress_native),
+            });
+            notifications::start_notification_listener(handle.clone(), suppress_native);
 
             // 4. Start Windows Clipboard History watcher
             let clipboard_state = clipboard::start_clipboard_watcher(handle.clone());
@@ -490,6 +508,7 @@ pub fn run() {
             sync_theme_menu,
             set_island_position,
             set_auto_hide_fullscreen,
+            set_suppress_windows_banners,
             trigger_test_notification,
             begin_pill_drag,
             open_quick_share_download,

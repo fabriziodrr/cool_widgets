@@ -2,7 +2,10 @@ use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc,
+};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
@@ -93,7 +96,22 @@ pub fn emit_test_notification(app: AppHandle) {
 }
 
 #[cfg(windows)]
-pub fn start_notification_listener(app: AppHandle) {
+pub fn start_notification_listener(app: AppHandle, suppress_native_banners: Arc<AtomicBool>) {
+    // Dedicated ultra-fast watcher that immediately hides Windows' bottom-right toast banner
+    // whenever `suppress_native_banners` is enabled, so notifications never appear twice.
+    let suppress_flag = Arc::clone(&suppress_native_banners);
+    std::thread::Builder::new()
+        .name("toast-banner-suppressor".into())
+        .spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_millis(80));
+                if suppress_flag.load(Ordering::Relaxed) {
+                    hide_windows_native_toast_banners();
+                }
+            }
+        })
+        .ok();
+
     std::thread::Builder::new()
         .name("wpn-notifications".into())
         .spawn(move || {
@@ -235,6 +253,9 @@ pub fn start_notification_listener(app: AppHandle) {
                         arrival_ms: now_ms(),
                     };
 
+                    if suppress_native_banners.load(Ordering::Relaxed) {
+                        hide_windows_native_toast_banners();
+                    }
                     let _ = app.emit("app-notification", &notif);
                 }
             }
@@ -248,7 +269,48 @@ pub fn start_notification_listener(app: AppHandle) {
 }
 
 #[cfg(not(windows))]
-pub fn start_notification_listener(_app: AppHandle) {}
+pub fn start_notification_listener(_app: AppHandle, _suppress_native_banners: Arc<AtomicBool>) {}
+
+/// Hides Windows 11's native bottom-right toast popup (`Windows.UI.Core.CoreWindow`
+/// titled "New notification" / "Nuova notifica") without touching Action Center,
+/// registry settings, or `wpndatabase.db`.
+#[cfg(windows)]
+fn hide_windows_native_toast_banners() {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsWindowVisible, ShowWindow, SW_HIDE,
+    };
+
+    const CLASS_WIDE: &[u16] = &[
+        b'W' as u16, b'i' as u16, b'n' as u16, b'd' as u16, b'o' as u16, b'w' as u16, b's' as u16,
+        b'.' as u16, b'U' as u16, b'I' as u16, b'.' as u16, b'C' as u16, b'o' as u16, b'r' as u16,
+        b'e' as u16, b'.' as u16, b'C' as u16, b'o' as u16, b'r' as u16, b'e' as u16, b'W' as u16,
+        b'i' as u16, b'n' as u16, b'd' as u16, b'o' as u16, b'w' as u16, 0,
+    ];
+
+    // Covers Italian & English Windows 11 native toast banner window titles
+    const TITLES: &[&str] = &[
+        "New notification",
+        "Nuova notifica",
+        "New Notification",
+        "Nuova Notifica",
+    ];
+
+    unsafe {
+        for title in TITLES {
+            let title_wide: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+            if let Ok(hwnd) = FindWindowW(
+                PCWSTR(CLASS_WIDE.as_ptr()),
+                PCWSTR(title_wide.as_ptr()),
+            ) {
+                if hwnd != HWND::default() && IsWindowVisible(hwnd).as_bool() {
+                    let _ = ShowWindow(hwnd, SW_HIDE);
+                }
+            }
+        }
+    }
+}
 
 /// Extracts the real Windows icon (64x64 RGBA PNG data URL) for any installed app AUMID
 /// or executable path via `SHCreateItemFromParsingName` + `IShellItemImageFactory::GetImage`.
