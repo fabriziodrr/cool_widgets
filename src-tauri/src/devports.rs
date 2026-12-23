@@ -16,7 +16,6 @@ pub struct DevPortEntry {
 
 /// Starts a lightweight background monitor that emits `dev-ports` whenever the set
 /// of active local developer listening ports changes.
-#[cfg(windows)]
 pub fn start_dev_ports_monitor(app: AppHandle) {
     std::thread::Builder::new()
         .name("dev-ports-monitor".into())
@@ -33,9 +32,6 @@ pub fn start_dev_ports_monitor(app: AppHandle) {
         })
         .ok();
 }
-
-#[cfg(not(windows))]
-pub fn start_dev_ports_monitor(_app: AppHandle) {}
 
 #[cfg(windows)]
 pub fn scan_dev_ports() -> Vec<DevPortEntry> {
@@ -136,10 +132,6 @@ pub fn scan_dev_ports() -> Vec<DevPortEntry> {
     by_port.into_values().collect()
 }
 
-#[cfg(not(windows))]
-pub fn scan_dev_ports() -> Vec<DevPortEntry> {
-    Vec::new()
-}
 
 #[cfg(windows)]
 fn maybe_insert_port(
@@ -317,8 +309,149 @@ pub fn open_localhost_port(port: u16) {
         .spawn();
 }
 
+#[cfg(target_os = "macos")]
+pub fn scan_dev_ports() -> Vec<DevPortEntry> {
+    let own_pid = std::process::id();
+    let mut by_port: BTreeMap<u16, DevPortEntry> = BTreeMap::new();
+
+    let Ok(out) = std::process::Command::new("lsof")
+        .args(["-iTCP", "-sTCP:LISTEN", "-nP", "-F", "pcn"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut cur_pid = 0u32;
+    let mut cur_name = String::new();
+
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix('p') {
+            cur_pid = rest.parse().unwrap_or(0);
+        } else if let Some(rest) = line.strip_prefix('c') {
+            cur_name = rest.to_string();
+        } else if let Some(rest) = line.strip_prefix('n') {
+            if let Some((addr_part, port_str)) = rest.rsplit_once(':') {
+                if let Ok(port) = port_str.parse::<u16>() {
+                    if cur_pid != 0 && cur_pid != own_pid {
+                        insert_unix_port(
+                            &mut by_port,
+                            port,
+                            cur_pid,
+                            cur_name.clone(),
+                            addr_part.trim_matches(&['[', ']'][..]).to_string(),
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    by_port.into_values().collect()
+}
+
+#[cfg(target_os = "linux")]
+pub fn scan_dev_ports() -> Vec<DevPortEntry> {
+    let own_pid = std::process::id();
+    let mut by_port: BTreeMap<u16, DevPortEntry> = BTreeMap::new();
+
+    let Ok(out) = std::process::Command::new("ss")
+        .args(["-ltnpH"])
+        .output()
+    else {
+        return Vec::new();
+    };
+    let text = String::from_utf8_lossy(&out.stdout);
+    for line in text.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let local = cols[3];
+        let Some((addr_part, port_str)) = local.rsplit_once(':') else {
+            continue;
+        };
+        let Ok(port) = port_str.parse::<u16>() else {
+            continue;
+        };
+
+        // Parse users:(("node",pid=1234,fd=20))
+        let mut pid = 0u32;
+        let mut proc_name = String::from("server");
+        if let Some(users) = cols.get(5..) {
+            let joined = users.join(" ");
+            if let Some(q1) = joined.find('"') {
+                if let Some(q2) = joined[q1 + 1..].find('"') {
+                    proc_name = joined[q1 + 1..q1 + 1 + q2].to_string();
+                }
+            }
+            if let Some(p_idx) = joined.find("pid=") {
+                let digits: String = joined[p_idx + 4..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                pid = digits.parse().unwrap_or(0);
+            }
+        }
+
+        if pid != 0 && pid != own_pid {
+            insert_unix_port(
+                &mut by_port,
+                port,
+                pid,
+                proc_name,
+                addr_part.trim_matches(&['[', ']'][..]).to_string(),
+            );
+        }
+    }
+
+    by_port.into_values().collect()
+}
+
 #[cfg(not(windows))]
-pub fn open_localhost_port(_port: u16) {}
+fn insert_unix_port(
+    map: &mut BTreeMap<u16, DevPortEntry>,
+    port: u16,
+    pid: u32,
+    proc_name: String,
+    address: String,
+) {
+    if port < 80 || port == 135 || port == 445 || map.contains_key(&port) {
+        return;
+    }
+    if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
+        return;
+    }
+    let lower = proc_name.to_lowercase();
+    if lower.contains("cool-widgets") || lower.contains("cool_widgets") {
+        return;
+    }
+    let (is_known_dev, label) = classify_dev_process(&lower, port);
+    if !is_known_dev && !(1024..=10000).contains(&port) {
+        return;
+    }
+    map.insert(
+        port,
+        DevPortEntry {
+            port,
+            pid,
+            process_name: proc_name,
+            label,
+            address,
+        },
+    );
+}
+
+#[cfg(target_os = "macos")]
+pub fn open_localhost_port(port: u16) {
+    let url = format!("http://localhost:{}", port);
+    let _ = std::process::Command::new("open").arg(&url).spawn();
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_localhost_port(port: u16) {
+    let url = format!("http://localhost:{}", port);
+    let _ = std::process::Command::new("xdg-open").arg(&url).spawn();
+}
 
 #[cfg(windows)]
 pub fn kill_process_by_pid(pid: u32) -> bool {
@@ -340,6 +473,13 @@ pub fn kill_process_by_pid(pid: u32) -> bool {
 }
 
 #[cfg(not(windows))]
-pub fn kill_process_by_pid(_pid: u32) -> bool {
-    false
+pub fn kill_process_by_pid(pid: u32) -> bool {
+    if pid <= 1 || pid == std::process::id() {
+        return false;
+    }
+    std::process::Command::new("kill")
+        .args(["-TERM", &pid.to_string()])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
 }

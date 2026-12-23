@@ -325,8 +325,19 @@ pub fn open_path_in_os(path: &PathBuf) {
     let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
 }
 
-#[cfg(not(windows))]
-pub fn open_path_in_os(_path: &PathBuf) {}
+#[cfg(target_os = "macos")]
+pub fn open_path_in_os(path: &PathBuf) {
+    if path.exists() {
+        let _ = std::process::Command::new("open").arg(path).spawn();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_path_in_os(path: &PathBuf) {
+    if path.exists() {
+        let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
+}
 
 /// Reveals `path` selected inside its parent folder — opening in RustyFiles (`/select,<path>`)
 /// whenever RustyFiles is registered or installed, falling back to `explorer.exe`.
@@ -348,8 +359,42 @@ pub fn reveal_in_explorer(path: &PathBuf) {
         .spawn();
 }
 
-#[cfg(not(windows))]
-pub fn reveal_in_explorer(_path: &PathBuf) {}
+#[cfg(target_os = "macos")]
+pub fn reveal_in_explorer(path: &PathBuf) {
+    if path.exists() {
+        let _ = std::process::Command::new("open")
+            .args(["-R", &path.to_string_lossy()])
+            .spawn();
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn reveal_in_explorer(path: &PathBuf) {
+    if !path.exists() {
+        return;
+    }
+    let uri = format!("file://{}", path.to_string_lossy());
+    let dbus_ok = std::process::Command::new("dbus-send")
+        .args([
+            "--session",
+            "--dest=org.freedesktop.FileManager1",
+            "--type=method_call",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+            &format!("array:string:{}", uri),
+            "string:",
+        ])
+        .spawn()
+        .is_ok();
+    if !dbus_ok {
+        let dir = if path.is_dir() {
+            path.as_path()
+        } else {
+            path.parent().unwrap_or(path.as_path())
+        };
+        let _ = std::process::Command::new("xdg-open").arg(dir).spawn();
+    }
+}
 
 #[cfg(windows)]
 unsafe fn alloc_clipboard_bytes(
@@ -463,8 +508,48 @@ fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool
     }
 }
 
-#[cfg(not(windows))]
-fn write_files_hdrop_clipboard(_owner_hwnd_raw: isize, _paths: &[PathBuf]) -> bool {
+#[cfg(target_os = "macos")]
+fn write_files_hdrop_clipboard(_owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool {
+    let Some(first) = paths.first() else {
+        return false;
+    };
+    let escaped = first.to_string_lossy().replace('"', "\\\"");
+    let script = format!("set the clipboard to (POSIX file \"{}\")", escaped);
+    std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn write_files_hdrop_clipboard(_owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let uris: String = paths
+        .iter()
+        .map(|p| format!("file://{}\r\n", p.to_string_lossy()))
+        .collect();
+
+    // Try Wayland wl-copy first, then X11 xclip
+    for (bin, args) in [
+        ("wl-copy", vec!["--type", "text/uri-list"]),
+        ("xclip", vec!["-selection", "clipboard", "-t", "text/uri-list"]),
+    ] {
+        if let Ok(mut child) = Command::new(bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(uris.as_bytes());
+            }
+            if child.wait().map(|s| s.success()).unwrap_or(false) {
+                return true;
+            }
+        }
+    }
     false
 }
 

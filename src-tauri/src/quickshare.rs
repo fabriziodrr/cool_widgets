@@ -95,11 +95,39 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
 
 #[cfg(not(windows))]
 pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
+    let valid: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
+    if valid.is_empty() {
+        return QuickShareResult {
+            ok: false,
+            installed: false,
+            file_count: 0,
+            message: "No valid files found".into(),
+        };
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        for bin in ["rquickshare", "localsend_app", "localsend"] {
+            let mut cmd = Command::new(bin);
+            for p in &valid {
+                cmd.arg(p);
+            }
+            if cmd.spawn().is_ok() {
+                return QuickShareResult {
+                    ok: true,
+                    installed: true,
+                    file_count: valid.len(),
+                    message: format!("Opened {} ({} files)", bin, valid.len()),
+                };
+            }
+        }
+    }
+
     QuickShareResult {
         ok: false,
         installed: false,
-        file_count: paths.len(),
-        message: "Quick Share disponibile solo su Windows".into(),
+        file_count: valid.len(),
+        message: "Use Nearby Share (AirDrop / LocalSend) on macOS & Linux".into(),
     }
 }
 
@@ -115,5 +143,16 @@ pub fn open_download_page() {
         .spawn();
 }
 
-#[cfg(not(windows))]
-pub fn open_download_page() {}
+#[cfg(target_os = "macos")]
+pub fn open_download_page() {
+    let _ = Command::new("open")
+        .arg("https://localsend.org/download")
+        .spawn();
+}
+
+#[cfg(target_os = "linux")]
+pub fn open_download_page() {
+    let _ = Command::new("xdg-open")
+        .arg("https://localsend.org/download")
+        .spawn();
+}

@@ -264,7 +264,11 @@ pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
 }
 
 #[cfg(not(windows))]
-pub fn apply_windows_overlay_styles(_window: &WebviewWindow) {}
+pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_visible_on_all_workspaces(true);
+    let _ = window.set_skip_taskbar(true);
+}
 
 #[cfg(windows)]
 fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
@@ -454,4 +458,58 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
 }
 
 #[cfg(not(windows))]
-pub fn start_overlay_watcher(_app: AppHandle, _state: Arc<WindowOverlayState>) {}
+pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
+    std::thread::Builder::new()
+        .name("overlay-watcher".into())
+        .spawn(move || {
+            let mut ignoring_cursor = false;
+            loop {
+                std::thread::sleep(Duration::from_millis(30));
+                let Some(win) = app.get_webview_window("island") else {
+                    break;
+                };
+                if state.user_hidden.load(Ordering::Relaxed)
+                    || state.is_dragging_out.load(Ordering::Relaxed)
+                {
+                    if !ignoring_cursor {
+                        let _ = win.set_ignore_cursor_events(true);
+                        ignoring_cursor = true;
+                    }
+                    continue;
+                }
+                if state.is_dragging_files.load(Ordering::Relaxed)
+                    || state.is_dragging_pill.load(Ordering::Relaxed)
+                {
+                    if ignoring_cursor {
+                        let _ = win.set_ignore_cursor_events(false);
+                        ignoring_cursor = false;
+                    }
+                    continue;
+                }
+                let Ok(pt) = win.cursor_position() else {
+                    continue;
+                };
+                let Ok(win_pos) = win.outer_position() else {
+                    continue;
+                };
+                let scale = win.scale_factor().unwrap_or(1.0);
+                let local_x = (pt.x - win_pos.x as f64) / scale;
+                let local_y = (pt.y - win_pos.y as f64) / scale;
+                let hb = *state.hit_box.lock().unwrap();
+                let pad = 10.0;
+                let inside = local_x >= (hb.x - pad)
+                    && local_x <= (hb.x + hb.width + pad)
+                    && local_y >= (hb.y - pad)
+                    && local_y <= (hb.y + hb.height + pad);
+                let should_ignore = !inside;
+                if should_ignore != ignoring_cursor {
+                    let _ = win.set_ignore_cursor_events(should_ignore);
+                    ignoring_cursor = should_ignore;
+                    if should_ignore {
+                        let _ = app.emit("cursor-left-pill", ());
+                    }
+                }
+            }
+        })
+        .ok();
+}

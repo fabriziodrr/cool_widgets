@@ -190,10 +190,55 @@ pub fn start_clipboard_watcher(app: AppHandle) -> ClipboardHistoryState {
 }
 
 #[cfg(not(windows))]
-pub fn start_clipboard_watcher(_app: AppHandle) -> ClipboardHistoryState {
-    ClipboardHistoryState {
-        items: Arc::new(Mutex::new(Vec::new())),
+pub fn start_clipboard_watcher(app: AppHandle) -> ClipboardHistoryState {
+    let items = Arc::new(Mutex::new(Vec::new()));
+    let next_id = Arc::new(AtomicU64::new(1));
+
+    let items_clone = Arc::clone(&items);
+    let next_id_clone = Arc::clone(&next_id);
+
+    std::thread::Builder::new()
+        .name("clipboard-watcher".into())
+        .spawn(move || {
+            let mut last_text = String::new();
+            loop {
+                if let Some(text) = read_unix_clipboard_text() {
+                    if !text.is_empty() && text != last_text {
+                        last_text = text.clone();
+                        record_text(&items_clone, &next_id_clone, &app, text);
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(550));
+            }
+        })
+        .ok();
+
+    ClipboardHistoryState { items }
+}
+
+#[cfg(target_os = "macos")]
+fn read_unix_clipboard_text() -> Option<String> {
+    let out = std::process::Command::new("pbpaste").output().ok()?;
+    if !out.status.success() || out.stdout.len() > MAX_TEXT_BYTES {
+        return None;
     }
+    String::from_utf8(out.stdout).ok()
+}
+
+#[cfg(target_os = "linux")]
+fn read_unix_clipboard_text() -> Option<String> {
+    for (bin, args) in [
+        ("wl-paste", vec!["--no-newline"]),
+        ("xclip", vec!["-o", "-selection", "clipboard"]),
+        ("xsel", vec!["--clipboard", "--output"]),
+    ] {
+        if let Ok(out) = std::process::Command::new(bin).args(&args).output() {
+            if out.status.success() && out.stdout.len() <= MAX_TEXT_BYTES {
+                return String::from_utf8(out.stdout).ok();
+            }
+        }
+    }
+    None
 }
 
 #[cfg(windows)]
@@ -290,7 +335,40 @@ fn write_clipboard_text(owner_hwnd_raw: isize, text: &str) -> bool {
     }
 }
 
-#[cfg(not(windows))]
-fn write_clipboard_text(_owner_hwnd_raw: isize, _text: &str) -> bool {
+#[cfg(target_os = "macos")]
+fn write_clipboard_text(_owner_hwnd_raw: isize, text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let Ok(mut child) = Command::new("pbcopy").stdin(Stdio::piped()).spawn() else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(text.as_bytes());
+    }
+    child.wait().map(|s| s.success()).unwrap_or(false)
+}
+
+#[cfg(target_os = "linux")]
+fn write_clipboard_text(_owner_hwnd_raw: isize, text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    for (bin, args) in [
+        ("wl-copy", vec![]),
+        ("xclip", vec!["-i", "-selection", "clipboard"]),
+        ("xsel", vec!["--clipboard", "--input"]),
+    ] {
+        if let Ok(mut child) = Command::new(bin)
+            .args(&args)
+            .stdin(Stdio::piped())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let _ = stdin.write_all(text.as_bytes());
+            }
+            if child.wait().map(|s| s.success()).unwrap_or(false) {
+                return true;
+            }
+        }
+    }
     false
 }

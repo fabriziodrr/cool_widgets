@@ -473,15 +473,193 @@ pub fn start_media_service(app: AppHandle) -> MediaManagerState {
 }
 
 #[cfg(not(windows))]
-pub fn start_media_service(_app: AppHandle) -> MediaManagerState {
+pub fn start_media_service(app: AppHandle) -> MediaManagerState {
     let current = Arc::new(Mutex::new(MediaState::default()));
     let is_playing_flag = Arc::new(AtomicBool::new(false));
-    let (tx, _rx) = mpsc::unbounded_channel::<MediaCommand>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<MediaCommand>();
+
+    let cur_clone = Arc::clone(&current);
+    let playing_clone = Arc::clone(&is_playing_flag);
+    std::thread::Builder::new()
+        .name("unix-media-service".into())
+        .spawn(move || {
+            let mut last = MediaState::default();
+            loop {
+                while let Ok(cmd) = rx.try_recv() {
+                    dispatch_unix_media_command(cmd, &last.source_app);
+                }
+                let next = poll_unix_media().unwrap_or_default();
+                playing_clone.store(next.is_playing, Ordering::Relaxed);
+                if next != last {
+                    last = next.clone();
+                    if let Ok(mut g) = cur_clone.lock() {
+                        *g = next.clone();
+                    }
+                    let _ = app.emit("media-state", &next);
+                }
+                std::thread::sleep(Duration::from_millis(650));
+            }
+        })
+        .ok();
+
     MediaManagerState {
         current,
         tx,
         is_playing_flag,
     }
+}
+
+#[cfg(target_os = "macos")]
+fn poll_unix_media() -> Option<MediaState> {
+    // Query Spotify first, then Apple Music via osascript
+    for (app_name, is_spotify) in [("Spotify", true), ("Music", false)] {
+        let script = format!(
+            r#"if application "{0}" is running then
+  tell application "{0}"
+    set st to player state as string
+    if st is "playing" or st is "paused" then
+      set tName to name of current track
+      set tArtist to artist of current track
+      set tAlbum to album of current track
+      set tPos to player position
+      set tDur to duration of current track
+      return st & "|||" & tName & "|||" & tArtist & "|||" & tAlbum & "|||" & tPos & "|||" & tDur
+    end if
+  end tell
+end if"#,
+            app_name
+        );
+        let Ok(out) = std::process::Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+        else {
+            continue;
+        };
+        if !out.status.success() {
+            continue;
+        }
+        let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if raw.is_empty() {
+            continue;
+        }
+        let parts: Vec<&str> = raw.split("|||").collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let is_playing = parts[0].eq_ignore_ascii_case("playing");
+        let title = parts[1].to_string();
+        let artist = parts[2].to_string();
+        let album = parts[3].to_string();
+        let position_secs = parts[4].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+        let raw_dur = parts[5].replace(',', ".").parse::<f64>().unwrap_or(0.0);
+        // Spotify AppleScript reports duration in ms, Apple Music reports seconds
+        let duration_secs = if is_spotify && raw_dur > 1000.0 {
+            raw_dur / 1000.0
+        } else {
+            raw_dur
+        };
+        return Some(MediaState {
+            has_session: !title.is_empty(),
+            is_playing,
+            is_spotify,
+            source_app: app_name.into(),
+            title: title.clone(),
+            artist: artist.clone(),
+            album,
+            artwork_data_url: None,
+            accent_color: if is_spotify { [30, 215, 96] } else { [250, 45, 72] },
+            accent_secondary: if is_spotify { [18, 168, 120] } else { [244, 114, 182] },
+            position_secs,
+            duration_secs,
+            updated_at_ms: now_ms(),
+            can_play_pause: true,
+            can_next: true,
+            can_previous: true,
+            track_id: format!("{}::{}", title, artist),
+        });
+    }
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn dispatch_unix_media_command(cmd: MediaCommand, source_app: &str) {
+    let app_name = if source_app.eq_ignore_ascii_case("Music") {
+        "Music"
+    } else {
+        "Spotify"
+    };
+    let action = match cmd {
+        MediaCommand::PlayPause => "playpause".to_string(),
+        MediaCommand::Next => "next track".to_string(),
+        MediaCommand::Previous => "previous track".to_string(),
+        MediaCommand::Seek(secs) => format!("set player position to {:.1}", secs.max(0.0)),
+    };
+    let script = format!("tell application \"{}\" to {}", app_name, action);
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", &script])
+        .spawn();
+}
+
+#[cfg(target_os = "linux")]
+fn poll_unix_media() -> Option<MediaState> {
+    // MPRIS2 via playerctl (works with Spotify, Chrome, Firefox, VLC, Rhythmbox, etc.)
+    let out = std::process::Command::new("playerctl")
+        .args([
+            "metadata",
+            "--format",
+            "{{playerName}}|||{{status}}|||{{title}}|||{{artist}}|||{{album}}|||{{position}}|||{{mpris:length}}",
+        ])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let raw = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let parts: Vec<&str> = raw.split("|||").collect();
+    if parts.len() < 7 {
+        return None;
+    }
+    let player = parts[0].to_string();
+    let is_spotify = player.to_lowercase().contains("spotify");
+    let is_playing = parts[1].eq_ignore_ascii_case("playing");
+    let title = parts[2].to_string();
+    let artist = parts[3].to_string();
+    let album = parts[4].to_string();
+    let position_secs = parts[5].parse::<f64>().unwrap_or(0.0) / 1_000_000.0;
+    let duration_secs = parts[6].parse::<f64>().unwrap_or(0.0) / 1_000_000.0;
+    if title.is_empty() {
+        return None;
+    }
+    Some(MediaState {
+        has_session: true,
+        is_playing,
+        is_spotify,
+        source_app: format_app_name(&player),
+        title: title.clone(),
+        artist: artist.clone(),
+        album,
+        artwork_data_url: None,
+        accent_color: if is_spotify { [30, 215, 96] } else { [99, 179, 237] },
+        accent_secondary: if is_spotify { [18, 168, 120] } else { [139, 92, 246] },
+        position_secs,
+        duration_secs,
+        updated_at_ms: now_ms(),
+        can_play_pause: true,
+        can_next: true,
+        can_previous: true,
+        track_id: format!("{}::{}", title, artist),
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn dispatch_unix_media_command(cmd: MediaCommand, _source_app: &str) {
+    let args: Vec<String> = match cmd {
+        MediaCommand::PlayPause => vec!["play-pause".into()],
+        MediaCommand::Next => vec!["next".into()],
+        MediaCommand::Previous => vec!["previous".into()],
+        MediaCommand::Seek(secs) => vec!["position".into(), format!("{:.1}", secs.max(0.0))],
+    };
+    let _ = std::process::Command::new("playerctl").args(&args).spawn();
 }
 
 fn format_app_name(raw: &str) -> String {

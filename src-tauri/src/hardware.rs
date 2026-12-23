@@ -79,7 +79,29 @@ pub fn start_hardware_monitors(app: AppHandle) {
 }
 
 #[cfg(not(windows))]
-pub fn start_hardware_monitors(_app: AppHandle) {}
+pub fn start_hardware_monitors(app: AppHandle) {
+    std::thread::Builder::new()
+        .name("volume-osd-watcher".into())
+        .spawn(move || {
+            let mut last_state: Option<VolumeState> = read_system_volume();
+            loop {
+                std::thread::sleep(Duration::from_millis(220));
+                if let Some(curr) = read_system_volume() {
+                    let changed = match &last_state {
+                        None => false,
+                        Some(prev) => {
+                            (prev.level - curr.level).abs() > 0.01 || prev.muted != curr.muted
+                        }
+                    };
+                    if changed {
+                        let _ = app.emit("volume-changed", &curr);
+                    }
+                    last_state = Some(curr);
+                }
+            }
+        })
+        .ok();
+}
 
 #[cfg(windows)]
 pub fn read_system_volume() -> Option<VolumeState> {
@@ -100,10 +122,6 @@ pub fn read_system_volume() -> Option<VolumeState> {
     }
 }
 
-#[cfg(not(windows))]
-pub fn read_system_volume() -> Option<VolumeState> {
-    None
-}
 
 #[cfg(windows)]
 pub fn set_system_volume(level: f32) -> Option<VolumeState> {
@@ -140,10 +158,6 @@ pub fn set_system_volume(level: f32) -> Option<VolumeState> {
     }
 }
 
-#[cfg(not(windows))]
-pub fn set_system_volume(_level: f32) -> Option<VolumeState> {
-    None
-}
 
 #[cfg(windows)]
 pub fn toggle_system_mute() -> Option<VolumeState> {
@@ -178,9 +192,128 @@ pub fn toggle_system_mute() -> Option<VolumeState> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+pub fn read_system_volume() -> Option<VolumeState> {
+    let out = std::process::Command::new("osascript")
+        .args(["-e", "get volume settings"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut level = 0.5f32;
+    let mut muted = false;
+    for part in text.split(',') {
+        let trimmed = part.trim();
+        if let Some(v) = trimmed.strip_prefix("output volume:") {
+            if let Ok(n) = v.trim().parse::<f32>() {
+                level = (n / 100.0).clamp(0.0, 1.0);
+            }
+        } else if let Some(m) = trimmed.strip_prefix("output muted:") {
+            muted = m.trim().eq_ignore_ascii_case("true");
+        }
+    }
+    Some(VolumeState { level, muted })
+}
+
+#[cfg(target_os = "linux")]
+pub fn read_system_volume() -> Option<VolumeState> {
+    // PipeWire wpctl: "Volume: 0.65 [MUTED]"
+    if let Ok(out) = std::process::Command::new("wpctl")
+        .args(["get-volume", "@DEFAULT_AUDIO_SINK@"])
+        .output()
+    {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            let muted = text.contains("MUTED");
+            if let Some(val_str) = text.split_whitespace().nth(1) {
+                if let Ok(v) = val_str.parse::<f32>() {
+                    return Some(VolumeState {
+                        level: v.clamp(0.0, 1.0),
+                        muted,
+                    });
+                }
+            }
+        }
+    }
+    // PulseAudio pactl fallback
+    let vol_out = std::process::Command::new("pactl")
+        .args(["get-sink-volume", "@DEFAULT_SINK@"])
+        .output()
+        .ok()?;
+    if !vol_out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&vol_out.stdout);
+    let pct = text
+        .split('%')
+        .next()?
+        .split_whitespace()
+        .last()?
+        .parse::<f32>()
+        .ok()?;
+    let muted = std::process::Command::new("pactl")
+        .args(["get-sink-mute", "@DEFAULT_SINK@"])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("yes"))
+        .unwrap_or(false);
+    Some(VolumeState {
+        level: (pct / 100.0).clamp(0.0, 1.0),
+        muted,
+    })
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_system_volume(level: f32) -> Option<VolumeState> {
+    let pct = (level.clamp(0.0, 1.0) * 100.0).round() as u32;
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", &format!("set volume output volume {}", pct)])
+        .status();
+    read_system_volume()
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_system_volume(level: f32) -> Option<VolumeState> {
+    let clamped = level.clamp(0.0, 1.0);
+    let ok = std::process::Command::new("wpctl")
+        .args(["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{:.2}", clamped)])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        let pct = (clamped * 100.0).round() as u32;
+        let _ = std::process::Command::new("pactl")
+            .args(["set-sink-volume", "@DEFAULT_SINK@", &format!("{}%", pct)])
+            .status();
+    }
+    read_system_volume()
+}
+
+#[cfg(target_os = "macos")]
 pub fn toggle_system_mute() -> Option<VolumeState> {
-    None
+    let cur = read_system_volume()?;
+    let next = if cur.muted { "false" } else { "true" };
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", &format!("set volume output muted {}", next)])
+        .status();
+    read_system_volume()
+}
+
+#[cfg(target_os = "linux")]
+pub fn toggle_system_mute() -> Option<VolumeState> {
+    let ok = std::process::Command::new("wpctl")
+        .args(["set-mute", "@DEFAULT_AUDIO_SINK@", "toggle"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        let _ = std::process::Command::new("pactl")
+            .args(["set-sink-mute", "@DEFAULT_SINK@", "toggle"])
+            .status();
+    }
+    read_system_volume()
 }
 
 /// Reads Windows 11 CapabilityAccessManager registry keys to detect if any app

@@ -94,11 +94,6 @@ pub fn is_autostart_enabled() -> bool {
     }
 }
 
-#[cfg(not(windows))]
-pub fn is_autostart_enabled() -> bool {
-    false
-}
-
 /// Enables or disables Windows login autostart under `HKCU\...\CurrentVersion\Run`.
 #[cfg(windows)]
 pub fn set_autostart_enabled(enabled: bool) -> bool {
@@ -150,7 +145,89 @@ pub fn set_autostart_enabled(enabled: bool) -> bool {
     }
 }
 
-#[cfg(not(windows))]
-pub fn set_autostart_enabled(_enabled: bool) -> bool {
-    false
+#[cfg(target_os = "macos")]
+fn macos_plist_path() -> Option<std::path::PathBuf> {
+    let home = std::env::var_os("HOME")?;
+    Some(
+        std::path::PathBuf::from(home)
+            .join("Library")
+            .join("LaunchAgents")
+            .join("com.coolwidgets.island.plist"),
+    )
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_autostart_enabled() -> bool {
+    macos_plist_path().is_some_and(|p| p.is_file())
+}
+
+#[cfg(target_os = "macos")]
+pub fn set_autostart_enabled(enabled: bool) -> bool {
+    let Some(plist) = macos_plist_path() else {
+        return false;
+    };
+    if !enabled {
+        let _ = std::fs::remove_file(plist);
+        return true;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    if let Some(parent) = plist.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let content = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.coolwidgets.island</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>{}</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+</dict>
+</plist>
+"#,
+        exe.display()
+    );
+    std::fs::write(plist, content).is_ok()
+}
+
+#[cfg(target_os = "linux")]
+fn linux_autostart_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))?;
+    Some(base.join("autostart").join("cool-widgets.desktop"))
+}
+
+#[cfg(target_os = "linux")]
+pub fn is_autostart_enabled() -> bool {
+    linux_autostart_path().is_some_and(|p| p.is_file())
+}
+
+#[cfg(target_os = "linux")]
+pub fn set_autostart_enabled(enabled: bool) -> bool {
+    let Some(desktop) = linux_autostart_path() else {
+        return false;
+    };
+    if !enabled {
+        let _ = std::fs::remove_file(desktop);
+        return true;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    if let Some(parent) = desktop.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let content = format!(
+        "[Desktop Entry]\nType=Application\nName=Cool Widgets\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n",
+        exe.display()
+    );
+    std::fs::write(desktop, content).is_ok()
 }
