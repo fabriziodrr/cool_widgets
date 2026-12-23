@@ -401,6 +401,8 @@ fn resolve_drop_target(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    system::enforce_single_instance();
+
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();

@@ -7,6 +7,79 @@ use tauri::{AppHandle, Emitter};
 const RUN_REG_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const AUTOSTART_VALUE_NAME: &str = "CoolWidgets";
 
+/// Ensures only a single Cool Widgets instance runs at a time.
+/// If a previous `cool-widgets` process is already running (e.g., an older version or dev build),
+/// it is cleanly terminated before this instance opens its overlay window.
+pub fn enforce_single_instance() {
+    let pid_file = std::env::temp_dir().join("cool-widgets-island.pid");
+    let own_pid = std::process::id();
+
+    if let Ok(raw) = std::fs::read_to_string(&pid_file) {
+        if let Ok(old_pid) = raw.trim().parse::<u32>() {
+            if old_pid > 4 && old_pid != own_pid {
+                terminate_previous_instance(old_pid);
+            }
+        }
+    }
+
+    let _ = std::fs::write(&pid_file, own_pid.to_string());
+}
+
+#[cfg(windows)]
+fn terminate_previous_instance(old_pid: u32) {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_FORMAT,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
+    };
+
+    unsafe {
+        let Ok(handle) = OpenProcess(
+            PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+            false,
+            old_pid,
+        ) else {
+            return;
+        };
+
+        let mut buf = [0u16; 520];
+        let mut size = buf.len() as u32;
+        let is_cool_widgets = QueryFullProcessImageNameW(
+            handle,
+            PROCESS_NAME_FORMAT(0),
+            windows::core::PWSTR(buf.as_mut_ptr()),
+            &mut size,
+        )
+        .is_ok()
+            && size > 0
+            && String::from_utf16_lossy(&buf[..size as usize])
+                .to_lowercase()
+                .contains("cool-widgets");
+
+        if is_cool_widgets {
+            let _ = TerminateProcess(handle, 0);
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
+        let _ = CloseHandle(handle);
+    }
+}
+
+#[cfg(not(windows))]
+fn terminate_previous_instance(old_pid: u32) {
+    if let Ok(out) = std::process::Command::new("ps")
+        .args(["-p", &old_pid.to_string(), "-o", "comm="])
+        .output()
+    {
+        let comm = String::from_utf8_lossy(&out.stdout).to_lowercase();
+        if comm.contains("cool-widgets") || comm.contains("cool_widgets") {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", &old_pid.to_string()])
+                .status();
+            std::thread::sleep(std::time::Duration::from_millis(120));
+        }
+    }
+}
+
 /// Registers global hotkey `Alt + V` via Win32 `RegisterHotKey` so the user can
 /// toggle Clipboard History from any app without moving the mouse.
 #[cfg(windows)]
