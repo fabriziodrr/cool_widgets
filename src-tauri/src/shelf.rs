@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +9,8 @@ use tauri::{AppHandle, Emitter, Manager};
 
 const MAX_SHELF_ITEMS: usize = 20;
 const CF_HDROP: u32 = 15;
+const DROPEFFECT_COPY_VAL: u32 = 1;
+const DROPEFFECT_LINK_VAL: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,40 +175,211 @@ fn now_ms() -> u64 {
 }
 
 #[cfg(windows)]
-pub fn open_path_in_os(path: &PathBuf) {
-    if path.exists() {
-        let _ = std::process::Command::new("explorer.exe")
-            .arg(path)
-            .spawn();
+fn parse_exe_from_command(cmd: &str) -> Option<PathBuf> {
+    let trimmed = cmd.trim();
+    if trimmed.is_empty() {
+        return None;
     }
+    let exe_str = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split('"').next()?
+    } else {
+        trimmed.split_whitespace().next()?
+    };
+    let path = PathBuf::from(exe_str);
+    path.is_file().then_some(path)
+}
+
+#[cfg(windows)]
+fn read_hkcu_default_string(subkey: &str) -> Option<String> {
+    use windows::core::PCWSTR;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ,
+        REG_VALUE_TYPE,
+    };
+
+    let subkey_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            PCWSTR(subkey_w.as_ptr()),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return None;
+        }
+        let mut val_type = REG_VALUE_TYPE(0);
+        let mut byte_len: u32 = 0;
+        let query_ok = RegQueryValueExW(
+            hkey,
+            PCWSTR::null(),
+            None,
+            Some(&mut val_type),
+            None,
+            Some(&mut byte_len),
+        )
+        .is_ok();
+        if !query_ok || byte_len < 2 || val_type != REG_SZ {
+            let _ = RegCloseKey(hkey);
+            return None;
+        }
+        let mut buf = vec![0u16; (byte_len as usize).div_ceil(2)];
+        let read_ok = RegQueryValueExW(
+            hkey,
+            PCWSTR::null(),
+            None,
+            Some(&mut val_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut byte_len),
+        )
+        .is_ok();
+        let _ = RegCloseKey(hkey);
+        if !read_ok {
+            return None;
+        }
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        Some(String::from_utf16_lossy(&buf[..end]))
+    }
+}
+
+/// Finds `rustyfiles.exe` — first checking the Windows default file manager registration
+/// (`HKCU\Software\Classes\Directory\shell\open\command` & `Folder\shell\open\command`),
+/// then falling back to standard RustyFiles install locations (Velopack / Scoop / Program Files).
+#[cfg(windows)]
+pub fn find_rustyfiles_exe() -> Option<PathBuf> {
+    for key in [
+        r"Software\Classes\Directory\shell\open\command",
+        r"Software\Classes\Folder\shell\open\command",
+    ] {
+        if let Some(cmd) = read_hkcu_default_string(key) {
+            if let Some(exe) = parse_exe_from_command(&cmd) {
+                if exe.to_string_lossy().to_lowercase().contains("rustyfiles") {
+                    return Some(exe);
+                }
+            }
+        }
+    }
+
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let base = PathBuf::from(&local).join("rustyfiles");
+        candidates.push(base.join("current").join("rustyfiles.exe"));
+        candidates.push(base.join("rustyfiles.exe"));
+    }
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        candidates.push(
+            PathBuf::from(profile)
+                .join("scoop")
+                .join("apps")
+                .join("rustyfiles")
+                .join("current")
+                .join("rustyfiles.exe"),
+        );
+    }
+    candidates.push(PathBuf::from(r"C:\Program Files\rustyfiles\rustyfiles.exe"));
+
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(windows)]
+pub fn open_path_in_os(path: &PathBuf) {
+    if !path.exists() {
+        return;
+    }
+
+    if path.is_dir() {
+        if let Some(rf) = find_rustyfiles_exe() {
+            if std::process::Command::new(rf).arg(path).spawn().is_ok() {
+                return;
+            }
+        }
+    } else {
+        use windows::core::{w, PCWSTR};
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+        let path_w: Vec<u16> = path
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let res = unsafe {
+            ShellExecuteW(
+                HWND::default(),
+                w!("open"),
+                PCWSTR(path_w.as_ptr()),
+                PCWSTR::null(),
+                PCWSTR::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (res.0 as isize) > 32 {
+            return;
+        }
+    }
+
+    let _ = std::process::Command::new("explorer.exe").arg(path).spawn();
 }
 
 #[cfg(not(windows))]
 pub fn open_path_in_os(_path: &PathBuf) {}
 
+/// Reveals `path` selected inside its parent folder — opening in RustyFiles (`/select,<path>`)
+/// whenever RustyFiles is registered or installed, falling back to `explorer.exe`.
 #[cfg(windows)]
 pub fn reveal_in_explorer(path: &PathBuf) {
-    if path.exists() {
-        let _ = std::process::Command::new("explorer.exe")
-            .arg(format!("/select,{}", path.display()))
-            .spawn();
+    if !path.exists() {
+        return;
     }
+
+    let select_arg = format!("/select,{}", path.display());
+    if let Some(rf) = find_rustyfiles_exe() {
+        if std::process::Command::new(rf).arg(&select_arg).spawn().is_ok() {
+            return;
+        }
+    }
+
+    let _ = std::process::Command::new("explorer.exe")
+        .arg(&select_arg)
+        .spawn();
 }
 
 #[cfg(not(windows))]
 pub fn reveal_in_explorer(_path: &PathBuf) {}
 
+#[cfg(windows)]
+unsafe fn alloc_clipboard_bytes(
+    bytes: &[u8],
+) -> Option<windows::Win32::Foundation::HGLOBAL> {
+    use windows::Win32::Foundation::GlobalFree;
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+
+    let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).ok()?;
+    let ptr = GlobalLock(hmem) as *mut u8;
+    if ptr.is_null() {
+        let _ = GlobalFree(hmem);
+        return None;
+    }
+    std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len());
+    let _ = GlobalUnlock(hmem);
+    Some(hmem)
+}
+
 /// Writes one or more real file paths to the Windows clipboard as `CF_HDROP`
-/// (`DROPFILES` header + double-null-terminated UTF-16 path list) so `Ctrl+V`
-/// pastes the actual file(s) in Explorer, Discord, WhatsApp, Gmail, Outlook, etc.
+/// + `"Preferred DropEffect"` (`DROPEFFECT_COPY | DROPEFFECT_LINK`) + `"FileNameW"`
+/// so `Ctrl+V` pastes cleanly into RustyFiles, File Explorer, Discord, Mail, etc.
 #[cfg(windows)]
 fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool {
     use std::time::Duration;
+    use windows::core::w;
     use windows::Win32::Foundation::{GlobalFree, HANDLE, HWND, POINT};
     use windows::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+        CloseClipboard, EmptyClipboard, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
     };
-    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
     use windows::Win32::UI::Shell::DROPFILES;
 
     let mut wide_paths: Vec<u16> = Vec::new();
@@ -217,7 +390,20 @@ fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool
     wide_paths.push(0); // Double null terminator
 
     let header_size = std::mem::size_of::<DROPFILES>();
-    let total_bytes = header_size + wide_paths.len() * std::mem::size_of::<u16>();
+    let df = DROPFILES {
+        pFiles: header_size as u32,
+        pt: POINT { x: 0, y: 0 },
+        fNC: false.into(),
+        fWide: true.into(),
+    };
+    let mut hdrop_bytes = Vec::with_capacity(header_size + wide_paths.len() * 2);
+    hdrop_bytes.extend_from_slice(unsafe {
+        std::slice::from_raw_parts(&df as *const _ as *const u8, header_size)
+    });
+    for c in &wide_paths {
+        hdrop_bytes.extend_from_slice(&c.to_le_bytes());
+    }
+
     let owner_hwnd = HWND(owner_hwnd_raw as *mut core::ffi::c_void);
 
     unsafe {
@@ -237,34 +423,38 @@ fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool
             if EmptyClipboard().is_err() {
                 return false;
             }
-            let Ok(hmem) = GlobalAlloc(GMEM_MOVEABLE, total_bytes) else {
+            let Some(hmem) = alloc_clipboard_bytes(&hdrop_bytes) else {
                 return false;
             };
-            let ptr = GlobalLock(hmem) as *mut u8;
-            if ptr.is_null() {
-                let _ = GlobalFree(hmem);
-                return false;
-            }
-
-            let df = DROPFILES {
-                pFiles: header_size as u32,
-                pt: POINT { x: 0, y: 0 },
-                fNC: false.into(),
-                fWide: true.into(),
-            };
-            std::ptr::write(ptr as *mut DROPFILES, df);
-            std::ptr::copy_nonoverlapping(
-                wide_paths.as_ptr() as *const u8,
-                ptr.add(header_size),
-                wide_paths.len() * std::mem::size_of::<u16>(),
-            );
-
-            let _ = GlobalUnlock(hmem);
-
             if SetClipboardData(CF_HDROP, HANDLE(hmem.0)).is_err() {
                 let _ = GlobalFree(hmem);
                 return false;
             }
+
+            // Standard Explorer / RustyFiles copy effect (copy + paste-shortcut allowed)
+            let drop_effect = (DROPEFFECT_COPY_VAL | DROPEFFECT_LINK_VAL).to_le_bytes();
+            let pref_fmt = RegisterClipboardFormatW(w!("Preferred DropEffect"));
+            if pref_fmt != 0 {
+                if let Some(heff) = alloc_clipboard_bytes(&drop_effect) {
+                    if SetClipboardData(pref_fmt, HANDLE(heff.0)).is_err() {
+                        let _ = GlobalFree(heff);
+                    }
+                }
+            }
+
+            // Single-file FileNameW for native Windows apps that inspect it
+            if paths.len() == 1 {
+                let fn_fmt = RegisterClipboardFormatW(w!("FileNameW"));
+                if fn_fmt != 0 {
+                    let filename_bytes = &hdrop_bytes[header_size..hdrop_bytes.len() - 2];
+                    if let Some(hfn) = alloc_clipboard_bytes(filename_bytes) {
+                        if SetClipboardData(fn_fmt, HANDLE(hfn.0)).is_err() {
+                            let _ = GlobalFree(hfn);
+                        }
+                    }
+                }
+            }
+
             true
         })();
 
@@ -276,4 +466,185 @@ fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool
 #[cfg(not(windows))]
 fn write_files_hdrop_clipboard(_owner_hwnd_raw: isize, _paths: &[PathBuf]) -> bool {
     false
+}
+
+/// Starts a native Windows Shell OLE drag (`SHDoDragDrop`) from the File Shelf so users
+/// can drag parked files directly into RustyFiles, File Explorer, Desktop, Discord, or browsers.
+/// Uses `DROPEFFECT_COPY | DROPEFFECT_LINK` so originals are never unexpectedly moved.
+#[cfg(windows)]
+pub fn start_drag_out(app: AppHandle, paths: Vec<PathBuf>, is_dragging_out: Arc<AtomicBool>) {
+    let valid: Vec<PathBuf> = paths.into_iter().filter(|p| p.exists()).collect();
+    if valid.is_empty() {
+        return;
+    }
+
+    if is_dragging_out.swap(true, Ordering::SeqCst) {
+        return;
+    }
+
+    let owner_hwnd_raw = app
+        .get_webview_window("island")
+        .and_then(|w| w.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+
+    std::thread::Builder::new()
+        .name("shelf-ole-drag".into())
+        .spawn(move || {
+            let _ = run_ole_drag_sta(owner_hwnd_raw, &valid);
+            // Brief grace period before re-enabling drop-in so the release event cannot bounce back
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            is_dragging_out.store(false, Ordering::SeqCst);
+        })
+        .ok();
+}
+
+#[cfg(not(windows))]
+pub fn start_drag_out(_app: AppHandle, _paths: Vec<PathBuf>, _is_dragging_out: Arc<AtomicBool>) {}
+
+#[cfg(windows)]
+fn run_ole_drag_sta(owner_hwnd_raw: isize, paths: &[PathBuf]) -> Result<(), ()> {
+    use windows::core::PCWSTR;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoTaskMemFree, IDataObject};
+    use windows::Win32::System::Ole::{
+        OleInitialize, OleUninitialize, DROPEFFECT_COPY, DROPEFFECT_LINK,
+    };
+    use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, GetKeyboardState, SetKeyboardState, VK_CONTROL, VK_LBUTTON, VK_MENU,
+        VK_RBUTTON, VK_SHIFT,
+    };
+    use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+    use windows::Win32::UI::Shell::{
+        BHID_DataObject, ILFindLastID, IShellItemArray, SHCreateDataObject,
+        SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetSystemMetrics, GetWindowThreadProcessId, SM_SWAPBUTTON,
+    };
+
+    struct Pidl(*mut ITEMIDLIST);
+    impl Drop for Pidl {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe { CoTaskMemFree(Some(self.0 as *const _)) };
+            }
+        }
+    }
+
+    fn parse_pidl(p: &Path) -> Option<Pidl> {
+        let w: Vec<u16> = p
+            .to_string_lossy()
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();
+        unsafe { SHParseDisplayName(PCWSTR(w.as_ptr()), None, &mut pidl, 0, None).ok()? };
+        (!pidl.is_null()).then_some(Pidl(pidl))
+    }
+
+    unsafe {
+        if OleInitialize(None).is_err() {
+            return Err(());
+        }
+
+        let result = (|| -> Result<(), ()> {
+            // Confirm a mouse button is still physically held before entering modal drag loop
+            let ldown = (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0;
+            let rdown = (GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0;
+            if !ldown && !rdown {
+                return Ok(());
+            }
+
+            // Build standard Shell IDataObject (handles CF_HDROP, Shell IDList Array, drag image)
+            let parent = paths[0].parent();
+            let same_parent = parent.is_some() && paths.iter().all(|p| p.parent() == parent);
+
+            let data_obj: IDataObject = if same_parent {
+                let parent_pidl = parse_pidl(parent.unwrap()).ok_or(())?;
+                let mut full_pidls: Vec<Pidl> = Vec::with_capacity(paths.len());
+                for p in paths {
+                    if let Some(pidl) = parse_pidl(p) {
+                        full_pidls.push(pidl);
+                    }
+                }
+                if full_pidls.is_empty() {
+                    return Err(());
+                }
+                let children: Vec<*const ITEMIDLIST> = full_pidls
+                    .iter()
+                    .map(|p| ILFindLastID(p.0) as *const _)
+                    .collect();
+                SHCreateDataObject(Some(parent_pidl.0), Some(&children), None).map_err(|_| ())?
+            } else {
+                let mut full_pidls: Vec<Pidl> = Vec::with_capacity(paths.len());
+                for p in paths {
+                    if let Some(pidl) = parse_pidl(p) {
+                        full_pidls.push(pidl);
+                    }
+                }
+                if full_pidls.is_empty() {
+                    return Err(());
+                }
+                let raw: Vec<*const ITEMIDLIST> =
+                    full_pidls.iter().map(|p| p.0 as *const _).collect();
+                let array: IShellItemArray =
+                    SHCreateShellItemArrayFromIDLists(&raw).map_err(|_| ())?;
+                array.BindToHandler(None, &BHID_DataObject).map_err(|_| ())?
+            };
+
+            let owner = HWND(owner_hwnd_raw as *mut core::ffi::c_void);
+            let ui_thread = if owner_hwnd_raw != 0 {
+                GetWindowThreadProcessId(owner, None)
+            } else {
+                0
+            };
+            let me = GetCurrentThreadId();
+            let attached =
+                ui_thread != 0 && ui_thread != me && AttachThreadInput(me, ui_thread, true).as_bool();
+
+            // Sync physical button state into this thread's key state after AttachThreadInput
+            let mut key_state = [0u8; 256];
+            if GetKeyboardState(&mut key_state).is_ok() {
+                let swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+                for vk in [
+                    VK_LBUTTON.0,
+                    VK_RBUTTON.0,
+                    VK_CONTROL.0,
+                    VK_SHIFT.0,
+                    VK_MENU.0,
+                ] {
+                    let phys = if !swapped {
+                        vk
+                    } else if vk == VK_LBUTTON.0 {
+                        VK_RBUTTON.0
+                    } else if vk == VK_RBUTTON.0 {
+                        VK_LBUTTON.0
+                    } else {
+                        vk
+                    };
+                    let held = (GetAsyncKeyState(phys as i32) as u16 & 0x8000) != 0;
+                    key_state[vk as usize] =
+                        (key_state[vk as usize] & !0x80) | if held { 0x80 } else { 0 };
+                }
+                let _ = SetKeyboardState(&key_state);
+            }
+
+            let _ = SHDoDragDrop(
+                owner,
+                &data_obj,
+                None,
+                DROPEFFECT_COPY | DROPEFFECT_LINK,
+            );
+
+            if attached {
+                let _ = AttachThreadInput(me, ui_thread, false);
+            }
+            Ok(())
+        })();
+
+        OleUninitialize();
+        result
+    }
 }

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import {
   Archive,
   Check,
@@ -23,6 +23,7 @@ interface ShelfPanelProps {
   items: ShelfItem[];
   onCopyFile: (id: number) => Promise<void> | void;
   onCopyAll: () => Promise<void> | void;
+  onStartDrag: (id: number) => void;
   onSendQuickShare: (id: number) => void;
   onRevealFile: (id: number) => void;
   onRemove: (id: number) => void;
@@ -70,6 +71,7 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
   items,
   onCopyFile,
   onCopyAll,
+  onStartDrag,
   onSendQuickShare,
   onRevealFile,
   onRemove,
@@ -78,6 +80,45 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
 }) => {
   const t = TRANSLATIONS[locale].shelf;
   const [copiedId, setCopiedId] = useState<number | "all" | null>(null);
+  const dragStartRef = useRef<{
+    id: number;
+    x: number;
+    y: number;
+    started: boolean;
+  } | null>(null);
+  const suppressClickRef = useRef(false);
+
+  const handleRowPointerDown = (e: React.PointerEvent<HTMLDivElement>, id: number) => {
+    if (e.button !== 0) return;
+    if ((e.target as HTMLElement).closest("button")) return;
+    e.stopPropagation();
+    dragStartRef.current = {
+      id,
+      x: e.clientX,
+      y: e.clientY,
+      started: false,
+    };
+  };
+
+  const handleRowPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragStartRef.current;
+    if (!d || d.started) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (Math.hypot(dx, dy) >= 6) {
+      d.started = true;
+      suppressClickRef.current = true;
+      dragStartRef.current = null;
+      onStartDrag(d.id);
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 300);
+    }
+  };
+
+  const handleRowPointerUp = () => {
+    dragStartRef.current = null;
+  };
 
   const handleCopyOne = async (id: number) => {
     setCopiedId(id);
@@ -157,7 +198,15 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
               <div
                 key={item.id}
                 className={`cb-row ${isCopied ? "is-copied" : ""}`}
-                onClick={() => handleCopyOne(item.id)}
+                draggable={false}
+                onPointerDown={(e) => handleRowPointerDown(e, item.id)}
+                onPointerMove={handleRowPointerMove}
+                onPointerUp={handleRowPointerUp}
+                onPointerCancel={handleRowPointerUp}
+                onClick={() => {
+                  if (suppressClickRef.current) return;
+                  handleCopyOne(item.id);
+                }}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => {

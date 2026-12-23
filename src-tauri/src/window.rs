@@ -57,6 +57,7 @@ pub struct WindowOverlayState {
     pub auto_hide_fullscreen: Arc<AtomicBool>,
     pub user_hidden: Arc<AtomicBool>,
     pub is_dragging_files: Arc<AtomicBool>,
+    pub is_dragging_out: Arc<AtomicBool>,
     pub is_dragging_pill: Arc<AtomicBool>,
 }
 
@@ -68,6 +69,7 @@ impl WindowOverlayState {
             auto_hide_fullscreen: Arc::new(AtomicBool::new(true)),
             user_hidden: Arc::new(AtomicBool::new(false)),
             is_dragging_files: Arc::new(AtomicBool::new(false)),
+            is_dragging_out: Arc::new(AtomicBool::new(false)),
             is_dragging_pill: Arc::new(AtomicBool::new(false)),
         }
     }
@@ -266,6 +268,7 @@ pub fn apply_windows_overlay_styles(_window: &WebviewWindow) {}
 
 #[cfg(windows)]
 fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
+    use windows::core::w;
     use windows::Win32::Foundation::RECT;
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
@@ -274,7 +277,8 @@ fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
         SHQueryUserNotificationState, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
+        GetClassNameW, GetForegroundWindow, GetPropW, GetShellWindow, GetWindowRect,
+        IsWindowVisible,
     };
 
     unsafe {
@@ -286,6 +290,11 @@ fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
 
         let fg = GetForegroundWindow();
         if fg.0.is_null() || (fg.0 as isize) == own_hwnd_raw || !IsWindowVisible(fg).as_bool() {
+            return false;
+        }
+
+        // Never treat the Windows desktop shell or RustyFiles's DesktopCover window as fullscreen
+        if fg == GetShellWindow() || !GetPropW(fg, w!("rustyfiles.DesktopCover")).is_invalid() {
             return false;
         }
 
@@ -326,7 +335,9 @@ fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
 #[cfg(windows)]
 pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
     use windows::Win32::Foundation::POINT;
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
+    };
     use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
     std::thread::Builder::new()
@@ -370,6 +381,16 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                     continue;
                 }
 
+                // While dragging a file OUT of File Shelf via OLE SHDoDragDrop, let cursor pass
+                // straight through our overlay so RustyFiles / Desktop / apps behind receive the drop.
+                if state.is_dragging_out.load(Ordering::Relaxed) {
+                    if !ignoring_cursor {
+                        let _ = win.set_ignore_cursor_events(true);
+                        ignoring_cursor = true;
+                    }
+                    continue;
+                }
+
                 // While OS file drag-drop or pill repositioning drag is active, keep cursor enabled
                 if state.is_dragging_files.load(Ordering::Relaxed)
                     || state.is_dragging_pill.load(Ordering::Relaxed)
@@ -395,10 +416,13 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                 let local_x = (pt.x - win_pos.x) as f64 / scale;
                 let local_y = (pt.y - win_pos.y) as f64 / scale;
 
-                let left_button_down =
-                    unsafe { (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0 };
+                // Support both left-button and right-button file drags (e.g. RustyFiles right-drag / swapped buttons)
+                let mouse_button_down = unsafe {
+                    ((GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0)
+                        || ((GetAsyncKeyState(VK_RBUTTON.0 as i32) as u16 & 0x8000) != 0)
+                };
 
-                let inside = if left_button_down {
+                let inside = if mouse_button_down {
                     // Generous drop-catch zone aligned to current Left / Center / Right pill position
                     let pos = *state.position.lock().unwrap();
                     let x_ok = match pos {
@@ -406,7 +430,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                         IslandPosition::Center => (40.0..=420.0).contains(&local_x),
                         IslandPosition::Right => (100.0..=460.0).contains(&local_x),
                     };
-                    x_ok && (0.0..=135.0).contains(&local_y)
+                    x_ok && (-12.0..=150.0).contains(&local_y)
                 } else {
                     let hb = *state.hit_box.lock().unwrap();
                     let pad = 8.0;

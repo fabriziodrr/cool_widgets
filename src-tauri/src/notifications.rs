@@ -555,6 +555,8 @@ fn focus_running_app_window(app_id: &str, app_name: &str) -> bool {
     } else if lower_id.contains("outlook") {
         add_needle(&mut needles, "olk");
         add_needle(&mut needles, "outlook");
+    } else if lower_id.contains("rustyfiles") {
+        add_needle(&mut needles, "rustyfiles");
     }
 
     if needles.is_empty() {
@@ -825,6 +827,9 @@ fn resolve_app_identity(primary_id: &str) -> (String, String, [u8; 3]) {
     }
     if lower.contains("quickshare") || lower.contains("nearby") {
         return ("Quick Share".into(), "quickshare".into(), [66, 133, 244]);
+    }
+    if lower.contains("rustyfiles") {
+        return ("RustyFiles".into(), "rustyfiles".into(), [249, 115, 22]);
     }
     if lower.contains("security")
         || lower.contains("windows.systemtoast")

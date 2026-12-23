@@ -1,5 +1,5 @@
 import React from "react";
-import { Bell, Code2, Globe, Mail, MessageSquare, Share2, Sparkles, Timer } from "lucide-react";
+import { Bell, Code2, FolderOpen, Globe, Mail, MessageSquare, Share2, Sparkles, Timer } from "lucide-react";
 
 interface AppIconProps {
   appKey: string;
@@ -97,6 +97,9 @@ export const AppIcon: React.FC<AppIconProps> = ({ appKey, appName, size = 18 }) 
 
     case "quickshare":
       return <Share2 size={size} strokeWidth={2.1} />;
+
+    case "rustyfiles":
+      return <FolderOpen size={size} strokeWidth={2.1} />;
 
     case "timer":
       return <Timer size={size} strokeWidth={2.1} />;
