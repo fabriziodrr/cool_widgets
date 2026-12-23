@@ -2,11 +2,13 @@
 
 # Cool Widgets
 
-**Minimal Frosted-Glass Dynamic Island & Desktop Widget Suite for Windows 11**
+**Minimal WebGL2 Liquid-Glass Dynamic Island & Desktop Widget Suite for Windows, macOS & Linux**
 
-Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweight, native-feeling, and zero API keys required.
+Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, native-feeling, and zero API keys required.
 
-![Platform](https://img.shields.io/badge/Windows-11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)
+![Windows](https://img.shields.io/badge/Windows-11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple_Silicon-000000?style=for-the-badge&logo=apple&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-Ubuntu%20%2F%20Wayland%20%2F%20X11-FCC624?style=for-the-badge&logo=linux&logoColor=black)
 ![Release](https://img.shields.io/github/v/release/fabriziodrr/cool_widgets?style=for-the-badge&color=22c55e)
 ![Rust](https://img.shields.io/badge/Rust-1.80%2B-000000?style=for-the-badge&logo=rust&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white)
@@ -35,9 +37,13 @@ Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweigh
   - Glowing dot-matrix clock with animated seconds (`24h` in Italian, `12h AM/PM` in English), 3×5 pixel date, and **6 selectable OLED color palettes**.
 - **Built-In Settings Panel (`⚙`)**
   - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Clock Color**, **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
-- **Dual Drop Zone: Quick Share (Android) & File Shelf (`📦`)**
-  - Drag any file(s) onto the pill to reveal two side-by-side drop zones: drop left for **Google Quick Share** (Android), or drop right to park files on the **File Shelf**.
-  - Click any parked file to copy the real file (`CF_HDROP`) to Windows Clipboard for instant `Ctrl+V` into Explorer, Discord, Mail, or Desktop, or reveal/send to Android with 1 click.
+- **3-Zone Drop Bar: Quick Share (Android), Nearby PC / AirDrop & File Shelf (`📦`)**
+  - Drag any file(s) onto the pill to reveal three side-by-side drop zones: **Android Quick Share** (left), **Windows Nearby Sharing / macOS AirDrop / Linux LocalSend** (center), or **File Shelf** (right).
+  - Native Windows 11 Share Sheet via WinRT `IDataTransferManagerInterop` (`ShowShareUIForWindow`), macOS AirDrop via `NSSharingService`, and Linux LocalSend/rquickshare/Warpinator.
+  - Native OLE drag-out (`SHDoDragDrop`) and `CF_HDROP` copy from File Shelf directly into **RustyFiles**, File Explorer, Discord, Mail, or Desktop.
+- **Real WebGL2 Liquid Glass + 7 Clock Styles & 7 UI Fonts**
+  - Real-time physical refraction powered by `bilalgursen/liquid-glass` with live desktop backdrop capture (`WDA_EXCLUDEFROMCAPTURE`) and 35+ optical controls in Settings, plus matte **Solid** theme.
+  - 7 clock styles (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), 7 UI text fonts, 6 OLED palettes, and a live sticky preview inside Settings.
 - **Dev Ports Monitor (`>_`)**
   - Reads active local TCP listeners natively via Win32 `GetExtendedTcpTable` (Vite, Next.js, Node, Python, Rust, Docker, Postgres, etc.) — click to open `http://localhost:<port>` or stop the process with 1 click.
 - **Instant Drag & Drop to Android via Quick Share**
@@ -117,11 +123,11 @@ cool_widgets/
 
 ## Download (Ready to Run)
 
-Grab the latest pre-built Windows installer or standalone portable `.exe` from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
+Grab the latest pre-built installers for **Windows**, **macOS**, and **Linux** from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
 
-- **`Cool Widgets_0.2.2_x64-setup.exe`** — Recommended Windows installer (NSIS)
-- **`Cool Widgets_0.2.2_x64_en-US.msi`** — Windows MSI package
-- **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
+- **Windows**: `Cool Widgets_0.3.0_x64-setup.exe` (NSIS), `Cool Widgets_0.3.0_x64_en-US.msi`, `cool-widgets-portable-x64.exe`
+- **macOS**: `Cool Widgets_0.3.0_aarch64.dmg`
+- **Linux**: `Cool Widgets_0.3.0_amd64.deb` & `Cool Widgets_0.3.0_amd64.AppImage`
 
 ---
 
@@ -184,6 +190,11 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 - [x] Start with Windows autostart toggle & duplicate Windows toast suppressor
 - [x] File Shelf (dual drop zone with Quick Share + native `CF_HDROP` file copy)
 - [x] Dev Ports Monitor (`localhost` live server list with 1-click open & kill)
+- [x] WebGL2 Liquid Glass shader engine with full optical settings + 7 clock styles & 7 UI fonts
+- [x] RustyFiles integration (reveal, open, OLE drag-out, DesktopCover support)
+- [x] Native Windows Nearby Sharing (WinRT Share Sheet) & 3-zone Drop Bar
+- [x] Cross-platform native backends & CI builds for macOS & Linux
+- [ ] Experimental Chinese ROM sharing (Xiaomi / OPPO / vivo Mutual Transmission Alliance)
 - [ ] System stats mini-widget (CPU / RAM / GPU / Battery)
 - [ ] Multi-monitor selector & live Weather widget
 
