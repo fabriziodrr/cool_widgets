@@ -4,6 +4,7 @@ mod clipboard;
 mod devports;
 mod hardware;
 mod media;
+mod mta;
 mod nearby;
 mod notifications;
 mod quickshare;
@@ -16,6 +17,7 @@ use clipboard::{ClipboardEntry, ClipboardHistoryState};
 use devports::DevPortEntry;
 use hardware::{PrivacyStatus, VolumeState};
 use media::{MediaCommand, MediaManagerState, MediaState};
+use mta::{MtaCapabilities, MtaDevice, MtaState, MtaTransferState};
 use serde::Serialize;
 use shelf::{FileShelfState, ShelfItem};
 use std::sync::{atomic::Ordering, Arc, Mutex};
@@ -409,6 +411,62 @@ fn set_autostart_enabled(enabled: bool) -> bool {
     system::set_autostart_enabled(enabled)
 }
 
+// --- Mutual Transmission Alliance (Chinese ROM Share: Xiaomi / OPPO / vivo / OnePlus / Realme) ---
+#[tauri::command]
+fn mta_get_capabilities(state: State<'_, Arc<MtaState>>) -> MtaCapabilities {
+    state.capabilities()
+}
+
+#[tauri::command]
+fn mta_start_scan(app: AppHandle, state: State<'_, Arc<MtaState>>) -> bool {
+    mta::start_scan(app, Arc::clone(&state))
+}
+
+#[tauri::command]
+fn mta_stop_scan(state: State<'_, Arc<MtaState>>) {
+    mta::stop_scan(&state);
+}
+
+#[tauri::command]
+fn mta_get_devices(state: State<'_, Arc<MtaState>>) -> Vec<MtaDevice> {
+    state.get_devices()
+}
+
+#[tauri::command]
+fn mta_get_transfer_state(state: State<'_, Arc<MtaState>>) -> MtaTransferState {
+    state.get_transfer()
+}
+
+#[tauri::command]
+fn mta_send_shelf(
+    app: AppHandle,
+    mta_state: State<'_, Arc<MtaState>>,
+    shelf_state: State<'_, Arc<FileShelfState>>,
+    ble_address: u64,
+    shelf_id: Option<u64>,
+) -> bool {
+    let paths: Vec<std::path::PathBuf> = if let Some(id) = shelf_id {
+        shelf_state.get_path(id).into_iter().collect()
+    } else {
+        shelf_state
+            .get_items()
+            .into_iter()
+            .map(|i| std::path::PathBuf::from(i.path))
+            .filter(|p| p.exists())
+            .collect()
+    };
+    if paths.is_empty() {
+        return false;
+    }
+    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, paths);
+    true
+}
+
+#[tauri::command]
+fn mta_cancel_transfer(app: AppHandle, state: State<'_, Arc<MtaState>>) {
+    state.cancel_transfer(&app);
+}
+
 fn resolve_drop_target(
     win: &tauri::WebviewWindow,
     pos: IslandPosition,
@@ -444,6 +502,9 @@ pub fn run() {
 
             let shelf_state = Arc::new(FileShelfState::new());
             app.manage(Arc::clone(&shelf_state));
+
+            let mta_state = Arc::new(MtaState::new());
+            app.manage(Arc::clone(&mta_state));
 
             if let Some(island) = app.get_webview_window("island") {
                 window::position_island(&island, IslandPosition::Center, false);
@@ -658,6 +719,13 @@ pub fn run() {
                 true,
                 None::<&str>,
             )?;
+            let mta_item = MenuItem::with_id(
+                app,
+                "open_mta",
+                "Mi / OPPO / vivo Share (MTA)",
+                true,
+                None::<&str>,
+            )?;
             let ports_item = MenuItem::with_id(
                 app,
                 "open_ports",
@@ -753,6 +821,7 @@ pub fn run() {
                 app,
                 &[
                     &shelf_item,
+                    &mta_item,
                     &ports_item,
                     &timer_item,
                     &clipboard_item,
@@ -786,6 +855,11 @@ pub fn run() {
                         tray_overlay.user_hidden.store(false, Ordering::Relaxed);
                         let _ = app.emit("user-hidden-changed", false);
                         let _ = app.emit("open-shelf", ());
+                    }
+                    "open_mta" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-mta", ());
                     }
                     "open_ports" => {
                         tray_overlay.user_hidden.store(false, Ordering::Relaxed);
@@ -899,7 +973,14 @@ pub fn run() {
             set_system_volume,
             toggle_system_mute,
             get_autostart_enabled,
-            set_autostart_enabled
+            set_autostart_enabled,
+            mta_get_capabilities,
+            mta_start_scan,
+            mta_stop_scan,
+            mta_get_devices,
+            mta_get_transfer_state,
+            mta_send_shelf,
+            mta_cancel_transfer
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cool Widgets");
