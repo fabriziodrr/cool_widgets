@@ -255,20 +255,20 @@ fn remove_from_windows_taskbar(hwnd: windows::Win32::Foundation::HWND) {
 pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_HIDE, SW_SHOWNOACTIVATE,
-        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_APPWINDOW,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
 
+    // Keep WebView2 controller visible (never call raw SW_HIDE without window.show(),
+    // otherwise wry leaves ICoreWebView2Controller::IsVisible = FALSE).
+    let _ = window.show();
     let _ = window.set_skip_taskbar(true);
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0 as isize as *mut core::ffi::c_void);
         let hwnd_raw = raw_hwnd.0 as isize;
         unsafe {
-            // Hide before changing GWL_EXSTYLE so Windows Explorer Shell drops any taskbar button
-            let _ = ShowWindow(hwnd, SW_HIDE);
-
             let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
             let new_style = (ex_style & !(WS_EX_APPWINDOW.0 as isize))
                 | (WS_EX_TOOLWINDOW.0 as isize)
@@ -286,7 +286,6 @@ pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
                 0,
                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
             );
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
 
         // Re-assert taskbar removal once WebView2 finishes mounting (prevents late taskbar re-registration)
