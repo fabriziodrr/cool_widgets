@@ -3,17 +3,13 @@ import { AnimatePresence, motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  AlignCenterHorizontal,
-  AlignHorizontalJustifyEnd,
-  AlignHorizontalJustifyStart,
   CheckCircle2,
   Disc3,
   Download,
-  Layers,
   MoveHorizontal,
   Music2,
+  Settings,
   Share2,
-  Sparkles,
   UploadCloud,
 } from "lucide-react";
 import {
@@ -28,19 +24,22 @@ import {
 import { AppIcon } from "./AppIcon";
 import { AudioVisualizer } from "./AudioVisualizer";
 import { MediaControls } from "./MediaControls";
+import { SettingsPanel } from "./SettingsPanel";
 
 const THEME_STORAGE_KEY = "cool-widgets-theme";
 const POSITION_STORAGE_KEY = "cool-widgets-position";
-const NOTIFICATION_DURATION_MS = 4200;
+const NOTIF_DURATION_STORAGE_KEY = "cool-widgets-notif-duration";
+const AUTOHIDE_STORAGE_KEY = "cool-widgets-autohide-fullscreen";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
   idle: { width: 124, height: 32, radius: 18 },
-  "idle-hover": { width: 280, height: 54, radius: 22 },
+  "idle-hover": { width: 264, height: 52, radius: 22 },
   compact: { width: 236, height: 38, radius: 20 },
   announce: { width: 320, height: 48, radius: 24 },
   expanded: { width: 398, height: 172, radius: 28 },
-  notification: { width: 356, height: 68, radius: 24 },
+  notification: { width: 360, height: 70, radius: 24 },
   quickshare: { width: 344, height: 86, radius: 26 },
+  settings: { width: 382, height: 228, radius: 28 },
 };
 
 const SPRING_CONFIG = {
@@ -97,6 +96,19 @@ export const DynamicIsland: React.FC = () => {
     if (saved === "left" || saved === "right") return saved;
     return "center";
   });
+
+  const [notifDurationSecs, setNotifDurationSecs] = useState<number>(() => {
+    const raw = Number(window.localStorage.getItem(NOTIF_DURATION_STORAGE_KEY));
+    if (Number.isFinite(raw) && raw >= 2 && raw <= 12) return Math.round(raw);
+    return 4;
+  });
+
+  const [autoHideFullscreen, setAutoHideFullscreen] = useState<boolean>(() => {
+    const saved = window.localStorage.getItem(AUTOHIDE_STORAGE_KEY);
+    return saved === "false" ? false : true;
+  });
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [dragPreviewZone, setDragPreviewZone] = useState<PillPosition | null>(null);
 
   const [media, setMedia] = useState<MediaState>(DEFAULT_MEDIA_STATE);
@@ -143,35 +155,55 @@ export const DynamicIsland: React.FC = () => {
     []
   );
 
-  // Sync saved theme & position on initial mount
+  const applyNotifDuration = useCallback((secs: number) => {
+    const clamped = Math.max(2, Math.min(12, Math.round(secs)));
+    setNotifDurationSecs(clamped);
+    window.localStorage.setItem(NOTIF_DURATION_STORAGE_KEY, String(clamped));
+  }, []);
+
+  const applyAutoHide = useCallback((enabled: boolean, syncBackend = true) => {
+    setAutoHideFullscreen(enabled);
+    window.localStorage.setItem(AUTOHIDE_STORAGE_KEY, String(enabled));
+    if (syncBackend) {
+      invoke("set_auto_hide_fullscreen", { enabled }).catch(() => {});
+    }
+  }, []);
+
+  // Sync saved preferences to Rust backend on startup
   useEffect(() => {
     invoke("sync_theme_menu", { theme }).catch(() => {});
   }, [theme]);
 
   useEffect(() => {
-    const saved = window.localStorage.getItem(POSITION_STORAGE_KEY);
-    const initial: PillPosition =
-      saved === "left" || saved === "right" ? saved : "center";
-    invoke("set_island_position", { position: initial, animate: false }).catch(
+    const savedPos = window.localStorage.getItem(POSITION_STORAGE_KEY);
+    const initialPos: PillPosition =
+      savedPos === "left" || savedPos === "right" ? savedPos : "center";
+    invoke("set_island_position", { position: initialPos, animate: false }).catch(
+      () => {}
+    );
+
+    const savedAutoHide = window.localStorage.getItem(AUTOHIDE_STORAGE_KEY);
+    const initialAutoHide = savedAutoHide === "false" ? false : true;
+    invoke("set_auto_hide_fullscreen", { enabled: initialAutoHide }).catch(
       () => {}
     );
   }, []);
 
-  const cyclePosition = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      const order: PillPosition[] = ["left", "center", "right"];
-      const next = order[(order.indexOf(position) + 1) % order.length];
-      applyPosition(next, true, true);
-    },
-    [position, applyPosition]
-  );
+  // Close settings with Escape
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSettingsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [settingsOpen]);
 
   const handlePillPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || settingsOpen) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest("button, .progress-track")) return;
+      if (target?.closest("button, input, .progress-track")) return;
 
       const startX = e.clientX;
       let started = false;
@@ -194,18 +226,10 @@ export const DynamicIsland: React.FC = () => {
       window.addEventListener("pointerup", cleanup);
       window.addEventListener("pointercancel", cleanup);
     },
-    []
+    [settingsOpen]
   );
 
-  const toggleTheme = useCallback(
-    (e: React.MouseEvent) => {
-      e.stopPropagation();
-      applyTheme(theme === "glass" ? "solid" : "glass");
-    },
-    [theme, applyTheme]
-  );
-
-  // Dismiss current notification and show next queued one if any
+  // Dismiss current notification and pop next queued one if any
   const dismissNotification = useCallback(() => {
     if (notifTimerRef.current) {
       window.clearTimeout(notifTimerRef.current);
@@ -215,23 +239,24 @@ export const DynamicIsland: React.FC = () => {
     setActiveNotif(next);
   }, []);
 
-  // Always auto-dismiss notifications automatically after a few seconds
+  // Always auto-dismiss notifications after configured duration
   useEffect(() => {
     if (!activeNotif) return;
     if (notifTimerRef.current) {
       window.clearTimeout(notifTimerRef.current);
       notifTimerRef.current = null;
     }
+    const durationMs = notifDurationSecs * 1000;
     notifTimerRef.current = window.setTimeout(() => {
       dismissNotification();
-    }, NOTIFICATION_DURATION_MS);
+    }, durationMs);
     return () => {
       if (notifTimerRef.current) {
         window.clearTimeout(notifTimerRef.current);
         notifTimerRef.current = null;
       }
     };
-  }, [activeNotif, dismissNotification]);
+  }, [activeNotif, notifDurationSecs, dismissNotification]);
 
   const triggerAnnouncement = useCallback(() => {
     setAnnouncing(true);
@@ -256,6 +281,8 @@ export const DynamicIsland: React.FC = () => {
     let unlistenCursorLeft: (() => void) | undefined;
     let unlistenPosition: (() => void) | undefined;
     let unlistenDragPreview: (() => void) | undefined;
+    let unlistenOpenSettings: (() => void) | undefined;
+    let unlistenAutoHide: (() => void) | undefined;
 
     const handleState = (next: MediaState) => {
       setMedia(next);
@@ -301,7 +328,6 @@ export const DynamicIsland: React.FC = () => {
       setShimmerKey((k) => k + 1);
       setActiveNotif((curr) => {
         if (!curr) return notif;
-        // Queue up to 4 notifications
         if (notifQueueRef.current.length < 4) {
           notifQueueRef.current.push(notif);
         }
@@ -356,6 +382,14 @@ export const DynamicIsland: React.FC = () => {
       }
     }).then((fn) => (unlistenDragPreview = fn));
 
+    listen("open-settings", () => {
+      setSettingsOpen(true);
+    }).then((fn) => (unlistenOpenSettings = fn));
+
+    listen<boolean>("autohide-changed", (e) => {
+      applyAutoHide(e.payload, false);
+    }).then((fn) => (unlistenAutoHide = fn));
+
     return () => {
       unlistenMedia?.();
       unlistenAudio?.();
@@ -367,12 +401,14 @@ export const DynamicIsland: React.FC = () => {
       unlistenCursorLeft?.();
       unlistenPosition?.();
       unlistenDragPreview?.();
+      unlistenOpenSettings?.();
+      unlistenAutoHide?.();
       if (announceTimerRef.current) window.clearTimeout(announceTimerRef.current);
       if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
       if (notifTimerRef.current) window.clearTimeout(notifTimerRef.current);
       if (quickShareTimerRef.current) window.clearTimeout(quickShareTimerRef.current);
     };
-  }, [triggerAnnouncement, applyTheme, applyPosition]);
+  }, [triggerAnnouncement, applyTheme, applyPosition, applyAutoHide]);
 
   // Live clock tick
   useEffect(() => {
@@ -401,25 +437,18 @@ export const DynamicIsland: React.FC = () => {
     return () => window.clearInterval(id);
   }, [media]);
 
-  // Priority order: Quick Share Drop > Live Notification > Expanded Media > Track Announce > Compact Media > Idle
+  // Priority order: Quick Share > Settings > Notification > Expanded > Announce > Compact > Idle
   const mode: IslandMode = useMemo(() => {
-    if (quickShare) {
-      return "quickshare";
-    }
-    if (activeNotif) {
-      return "notification";
-    }
+    if (quickShare) return "quickshare";
+    if (settingsOpen) return "settings";
+    if (activeNotif) return "notification";
     if (!media.hasSession) {
       return hovered ? "idle-hover" : "idle";
     }
-    if (hovered) {
-      return "expanded";
-    }
-    if (announcing) {
-      return "announce";
-    }
+    if (hovered) return "expanded";
+    if (announcing) return "announce";
     return "compact";
-  }, [quickShare, activeNotif, media.hasSession, hovered, announcing]);
+  }, [quickShare, settingsOpen, activeNotif, media.hasSession, hovered, announcing]);
 
   const dims = DIMENSIONS[mode];
   const hidden = fullscreenHidden || userHidden;
@@ -491,13 +520,6 @@ export const DynamicIsland: React.FC = () => {
       ? Math.max(0, Math.min(100, (elapsedSecs / media.durationSecs) * 100))
       : 0;
 
-  const PositionIcon =
-    position === "left"
-      ? AlignHorizontalJustifyStart
-      : position === "right"
-        ? AlignHorizontalJustifyEnd
-        : AlignCenterHorizontal;
-
   const zoneLabel = (z: PillPosition) =>
     z === "left" ? "Sinistra" : z === "right" ? "Destra" : "Centro";
 
@@ -562,424 +584,442 @@ export const DynamicIsland: React.FC = () => {
           {dragPreviewZone ? (
             <div className="view-drag-snap">
               <MoveHorizontal size={14} />
-              <span>Aggancia: <strong>{zoneLabel(dragPreviewZone)}</strong></span>
+              <span>
+                Aggancia: <strong>{zoneLabel(dragPreviewZone)}</strong>
+              </span>
             </div>
           ) : (
-          <AnimatePresence mode="wait" initial={false}>
-            {/* 1. QUICK SHARE DRAG & DROP VIEW */}
-            {mode === "quickshare" && quickShare && (
-              <motion.div
-                key={`qs-${quickShare.state}`}
-                className={`view-quickshare qs-${quickShare.state}`}
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94 }}
-                transition={{ duration: 0.18 }}
-              >
-                <div className="qs-icon-badge">
-                  {quickShare.state === "sent" ? (
-                    <CheckCircle2 size={20} color="#34d399" />
-                  ) : quickShare.state === "enter" ? (
-                    <UploadCloud size={20} color="#60a5fa" />
-                  ) : (
-                    <Share2 size={19} color="#60a5fa" />
-                  )}
-                </div>
-
-                <div className="qs-body">
-                  <div className="qs-title">
-                    {quickShare.state === "enter" &&
-                      (quickShare.count > 1
-                        ? `Rilascia ${quickShare.count} file su Quick Share`
-                        : "Rilascia per inviare ad Android")}
-                    {quickShare.state === "sending" && "Apertura Quick Share..."}
-                    {quickShare.state === "sent" &&
-                      (quickShare.message || "Quick Share aperto sull'invio")}
-                    {quickShare.state === "error" && "Quick Share non pronto"}
-                  </div>
-
-                  <div className="qs-sub">
-                    {quickShare.state === "enter" &&
-                      (quickShare.names.length > 0
-                        ? quickShare.names.join(", ")
-                        : "Quick Share per Android")}
-                    {quickShare.state === "sending" &&
-                      (quickShare.names[0] || "Preparazione file...")}
-                    {quickShare.state === "sent" &&
-                      "Seleziona il tuo telefono Android nella finestra"}
-                    {quickShare.state === "error" &&
-                      (quickShare.message || "Installa Google Quick Share")}
-                  </div>
-                </div>
-
-                {quickShare.state === "error" && !quickShare.installed && (
-                  <button
-                    type="button"
-                    className="qs-install-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      invoke("open_quick_share_download").catch(() => {});
-                    }}
-                    title="Scarica Google Quick Share per Windows"
-                  >
-                    <Download size={13} />
-                    <span>Scarica</span>
-                  </button>
-                )}
-              </motion.div>
-            )}
-
-            {/* 2. WINDOWS APP NOTIFICATION VIEW */}
-            {mode === "notification" && activeNotif && (
-              <motion.div
-                key={`notif-${activeNotif.id}`}
-                className="view-notification"
-                initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                transition={{ duration: 0.2 }}
-              >
-                <div
-                  className="notif-avatar"
-                  style={{
-                    background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.2)`,
-                    borderColor: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.45)`,
-                    color: `rgb(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]})`,
-                  }}
+            <AnimatePresence mode="wait" initial={false}>
+              {/* 1. QUICK SHARE DRAG & DROP VIEW */}
+              {mode === "quickshare" && quickShare && (
+                <motion.div
+                  key={`qs-${quickShare.state}`}
+                  className={`view-quickshare qs-${quickShare.state}`}
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.18 }}
                 >
-                  {activeNotif.iconDataUrl ? (
-                    <>
+                  <div className="qs-icon-badge">
+                    {quickShare.state === "sent" ? (
+                      <CheckCircle2 size={20} color="#34d399" />
+                    ) : quickShare.state === "enter" ? (
+                      <UploadCloud size={20} color="#60a5fa" />
+                    ) : (
+                      <Share2 size={19} color="#60a5fa" />
+                    )}
+                  </div>
+
+                  <div className="qs-body">
+                    <div className="qs-title">
+                      {quickShare.state === "enter" &&
+                        (quickShare.count > 1
+                          ? `Rilascia ${quickShare.count} file su Quick Share`
+                          : "Rilascia per inviare ad Android")}
+                      {quickShare.state === "sending" && "Apertura Quick Share..."}
+                      {quickShare.state === "sent" &&
+                        (quickShare.message || "Quick Share aperto sull'invio")}
+                      {quickShare.state === "error" && "Quick Share non pronto"}
+                    </div>
+
+                    <div className="qs-sub">
+                      {quickShare.state === "enter" &&
+                        (quickShare.names.length > 0
+                          ? quickShare.names.join(", ")
+                          : "Quick Share per Android")}
+                      {quickShare.state === "sending" &&
+                        (quickShare.names[0] || "Preparazione file...")}
+                      {quickShare.state === "sent" &&
+                        "Seleziona il tuo telefono Android nella finestra"}
+                      {quickShare.state === "error" &&
+                        (quickShare.message || "Installa Google Quick Share")}
+                    </div>
+                  </div>
+
+                  {quickShare.state === "error" && !quickShare.installed && (
+                    <button
+                      type="button"
+                      className="qs-install-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        invoke("open_quick_share_download").catch(() => {});
+                      }}
+                      title="Scarica Google Quick Share per Windows"
+                    >
+                      <Download size={13} />
+                      <span>Scarica</span>
+                    </button>
+                  )}
+                </motion.div>
+              )}
+
+              {/* 2. SETTINGS PANEL VIEW */}
+              {mode === "settings" && (
+                <motion.div
+                  key="settings"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.96 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <SettingsPanel
+                    theme={theme}
+                    position={position}
+                    notifDurationSecs={notifDurationSecs}
+                    autoHideFullscreen={autoHideFullscreen}
+                    onThemeChange={(t) => applyTheme(t, true)}
+                    onPositionChange={(p) => applyPosition(p, true, true)}
+                    onNotifDurationChange={applyNotifDuration}
+                    onAutoHideChange={(v) => applyAutoHide(v, true)}
+                    onTestNotification={() => {
+                      setSettingsOpen(false);
+                      invoke("trigger_test_notification").catch(() => {});
+                    }}
+                    onClose={() => setSettingsOpen(false)}
+                  />
+                </motion.div>
+              )}
+
+              {/* 3. WINDOWS APP NOTIFICATION VIEW */}
+              {mode === "notification" && activeNotif && (
+                <motion.div
+                  key={`notif-${activeNotif.id}`}
+                  className="view-notification"
+                  initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  {activeNotif.contactImageDataUrl ? (
+                    <div className="notif-avatar notif-avatar-native">
                       <img
-                        src={activeNotif.iconDataUrl}
+                        src={activeNotif.contactImageDataUrl}
                         alt={activeNotif.appName}
                         className="notif-avatar-img"
                       />
-                      <span
-                        className="notif-corner-badge"
-                        style={{
-                          background: `rgb(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]})`,
-                        }}
-                      >
-                        <AppIcon
-                          appKey={activeNotif.appKey}
-                          appName={activeNotif.appName}
-                          size={9}
-                        />
+                      <span className="notif-corner-badge">
+                        {activeNotif.appIconDataUrl ? (
+                          <img
+                            src={activeNotif.appIconDataUrl}
+                            alt=""
+                            className="notif-corner-img"
+                          />
+                        ) : (
+                          <AppIcon
+                            appKey={activeNotif.appKey}
+                            appName={activeNotif.appName}
+                            size={10}
+                          />
+                        )}
                       </span>
-                    </>
+                    </div>
+                  ) : activeNotif.appIconDataUrl ? (
+                    <div className="notif-avatar notif-avatar-native">
+                      <img
+                        src={activeNotif.appIconDataUrl}
+                        alt={activeNotif.appName}
+                        className="notif-app-icon-img"
+                      />
+                    </div>
                   ) : (
-                    <AppIcon
-                      appKey={activeNotif.appKey}
-                      appName={activeNotif.appName}
-                      size={19}
-                    />
-                  )}
-                </div>
-
-                <div className="notif-content">
-                  <div className="notif-top-row">
-                    <span className="notif-app">{activeNotif.appName}</span>
-                    <span className="notif-sep">·</span>
-                    <span className="notif-now">ora</span>
-                  </div>
-                  <div className="notif-title">{activeNotif.title}</div>
-                  {activeNotif.body && (
-                    <div className="notif-body">{activeNotif.body}</div>
-                  )}
-                </div>
-
-                <motion.div
-                  key={`notif-bar-${activeNotif.id}`}
-                  className="notif-countdown"
-                  initial={{ scaleX: 1 }}
-                  animate={{ scaleX: 0 }}
-                  transition={{
-                    duration: NOTIFICATION_DURATION_MS / 1000,
-                    ease: "linear",
-                  }}
-                  style={{
-                    background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.72)`,
-                  }}
-                />
-              </motion.div>
-            )}
-
-            {/* 3. IDLE MINIMAL PILL */}
-            {mode === "idle" && (
-              <motion.div
-                key="idle"
-                className="view-idle"
-                initial={{ opacity: 0, scale: 0.92 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.92 }}
-                transition={{ duration: 0.16 }}
-              >
-                <span className="idle-dot" />
-                <span className="idle-clock">{formatClock(now)}</span>
-              </motion.div>
-            )}
-
-            {/* 4. IDLE HOVER (CLOCK + QUICK SHARE HINT + THEME TOGGLE) */}
-            {mode === "idle-hover" && (
-              <motion.div
-                key="idle-hover"
-                className="view-idle-hover"
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16 }}
-              >
-                <div className="idle-hover-left">
-                  <Share2 size={14} className="idle-share-icon" />
-                  <div className="idle-hover-text">
-                    <span className="idle-hover-title">Trascina qui per Quick Share</span>
-                    <span className="idle-hover-sub">
-                      {formatShortDate(now)} · {formatClock(now)}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="idle-hover-actions">
-                  <button
-                    type="button"
-                    className="theme-icon-btn"
-                    onClick={cyclePosition}
-                    title={`Posizione: ${zoneLabel(position)} (clicca o trascina la pillola per spostare)`}
-                  >
-                    <PositionIcon size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className="theme-pill-btn"
-                    onClick={toggleTheme}
-                    title={
-                      theme === "glass"
-                        ? "Passa al tema Solido"
-                        : "Passa al tema Glass"
-                    }
-                  >
-                    {theme === "glass" ? <Sparkles size={12} /> : <Layers size={12} />}
-                    <span>{theme === "glass" ? "Glass" : "Solido"}</span>
-                  </button>
-                </div>
-              </motion.div>
-            )}
-
-            {/* 5. COMPACT SPOTIFY / MEDIA PILL */}
-            {mode === "compact" && (
-              <motion.div
-                key="compact"
-                className="view-compact"
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94 }}
-                transition={{ duration: 0.16 }}
-              >
-                <div className="compact-art-wrap">
-                  {media.artworkDataUrl ? (
-                    <motion.img
-                      key={media.trackId}
-                      src={media.artworkDataUrl}
-                      alt={media.title}
-                      className="compact-art"
-                      initial={{ scale: 0.78, opacity: 0 }}
-                      animate={{
-                        scale: media.isPlaying ? 1 : 0.9,
-                        opacity: media.isPlaying ? 1 : 0.72,
+                    <div
+                      className="notif-avatar"
+                      style={{
+                        background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.2)`,
+                        borderColor: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.45)`,
+                        color: `rgb(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]})`,
                       }}
-                      transition={{ duration: 0.25 }}
-                    />
-                  ) : (
-                    <div className="compact-art-fallback">
-                      <Music2 size={13} />
+                    >
+                      <AppIcon
+                        appKey={activeNotif.appKey}
+                        appName={activeNotif.appName}
+                        size={19}
+                      />
                     </div>
                   )}
-                  {media.isSpotify && <span className="compact-spotify-dot" />}
-                </div>
 
-                <span className="compact-title">{media.title}</span>
-
-                <AudioVisualizer
-                  levels={levels}
-                  isPlaying={media.isPlaying}
-                  color={media.accentColor}
-                  secondaryColor={media.accentSecondary}
-                  size="sm"
-                />
-              </motion.div>
-            )}
-
-            {/* 6. TRACK CHANGE ANNOUNCE (CLEAN — NO "IN RIPRODUZIONE" TEXT) */}
-            {mode === "announce" && (
-              <motion.div
-                key="announce"
-                className="view-announce"
-                initial={{ opacity: 0, scale: 0.94 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.94 }}
-                transition={{ duration: 0.2 }}
-              >
-                <div className="announce-art-wrap">
-                  {media.artworkDataUrl ? (
-                    <motion.img
-                      key={media.trackId}
-                      src={media.artworkDataUrl}
-                      alt={media.title}
-                      className="announce-art"
-                      initial={{ scale: 0.7, opacity: 0 }}
-                      animate={{ scale: 1, opacity: 1 }}
-                      transition={{ type: "spring", stiffness: 420, damping: 24 }}
-                    />
-                  ) : (
-                    <div className="announce-art-fallback">
-                      <Disc3 size={17} />
+                  <div className="notif-content">
+                    <div className="notif-top-row">
+                      <span className="notif-app">{activeNotif.appName}</span>
+                      <span className="notif-sep">·</span>
+                      <span className="notif-now">ora</span>
                     </div>
-                  )}
-                  {media.isSpotify && <span className="compact-spotify-dot" />}
-                </div>
+                    <div className="notif-title">{activeNotif.title}</div>
+                    {activeNotif.body && (
+                      <div className="notif-body">{activeNotif.body}</div>
+                    )}
+                  </div>
 
-                <div className="announce-meta">
-                  <div className="announce-title">{media.title}</div>
-                  {media.artist && (
-                    <div className="announce-artist">{media.artist}</div>
-                  )}
-                </div>
-
-                <AudioVisualizer
-                  levels={levels}
-                  isPlaying={media.isPlaying}
-                  color={media.accentColor}
-                  secondaryColor={media.accentSecondary}
-                  size="md"
-                />
-              </motion.div>
-            )}
-
-            {/* 7. EXPANDED MEDIA CARD */}
-            {mode === "expanded" && (
-              <motion.div
-                key="expanded"
-                className="view-expanded"
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.18 }}
-              >
-                <div className="expanded-header">
                   <motion.div
-                    className="expanded-art-frame"
-                    animate={{ scale: media.isPlaying ? 1 : 0.93 }}
-                    transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                    key={`notif-bar-${activeNotif.id}-${notifDurationSecs}`}
+                    className="notif-countdown"
+                    initial={{ scaleX: 1 }}
+                    animate={{ scaleX: 0 }}
+                    transition={{
+                      duration: notifDurationSecs,
+                      ease: "linear",
+                    }}
+                    style={{
+                      background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.78)`,
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {/* 4. IDLE MINIMAL PILL */}
+              {mode === "idle" && (
+                <motion.div
+                  key="idle"
+                  className="view-idle"
+                  initial={{ opacity: 0, scale: 0.92 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.92 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <span className="idle-dot" />
+                  <span className="idle-clock">{formatClock(now)}</span>
+                </motion.div>
+              )}
+
+              {/* 5. IDLE HOVER */}
+              {mode === "idle-hover" && (
+                <motion.div
+                  key="idle-hover"
+                  className="view-idle-hover"
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <div className="idle-hover-left">
+                    <Share2 size={14} className="idle-share-icon" />
+                    <div className="idle-hover-text">
+                      <span className="idle-hover-title">Trascina qui per Quick Share</span>
+                      <span className="idle-hover-sub">
+                        {formatShortDate(now)} · {formatClock(now)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="settings-trigger-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSettingsOpen(true);
+                    }}
+                    title="Apri Impostazioni"
                   >
+                    <Settings size={13} />
+                  </button>
+                </motion.div>
+              )}
+
+              {/* 6. COMPACT SPOTIFY / MEDIA PILL */}
+              {mode === "compact" && (
+                <motion.div
+                  key="compact"
+                  className="view-compact"
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.16 }}
+                >
+                  <div className="compact-art-wrap">
                     {media.artworkDataUrl ? (
                       <motion.img
                         key={media.trackId}
                         src={media.artworkDataUrl}
                         alt={media.title}
-                        className="expanded-art"
-                        initial={{ opacity: 0, scale: 0.9 }}
-                        animate={{ opacity: 1, scale: 1 }}
-                        transition={{ duration: 0.22 }}
+                        className="compact-art"
+                        initial={{ scale: 0.78, opacity: 0 }}
+                        animate={{
+                          scale: media.isPlaying ? 1 : 0.9,
+                          opacity: media.isPlaying ? 1 : 0.72,
+                        }}
+                        transition={{ duration: 0.25 }}
                       />
                     ) : (
-                      <div className="expanded-art-fallback">
-                        <Disc3 size={28} />
+                      <div className="compact-art-fallback">
+                        <Music2 size={13} />
                       </div>
                     )}
-                  </motion.div>
+                    {media.isSpotify && <span className="compact-spotify-dot" />}
+                  </div>
 
-                  <div className="expanded-info">
-                    <div className="expanded-source-row">
-                      {media.isSpotify ? (
-                        <SpotifyBadge size={12} />
+                  <span className="compact-title">{media.title}</span>
+
+                  <AudioVisualizer
+                    levels={levels}
+                    isPlaying={media.isPlaying}
+                    color={media.accentColor}
+                    secondaryColor={media.accentSecondary}
+                    size="sm"
+                  />
+                </motion.div>
+              )}
+
+              {/* 7. TRACK CHANGE ANNOUNCE */}
+              {mode === "announce" && (
+                <motion.div
+                  key="announce"
+                  className="view-announce"
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.94 }}
+                  transition={{ duration: 0.2 }}
+                >
+                  <div className="announce-art-wrap">
+                    {media.artworkDataUrl ? (
+                      <motion.img
+                        key={media.trackId}
+                        src={media.artworkDataUrl}
+                        alt={media.title}
+                        className="announce-art"
+                        initial={{ scale: 0.7, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                      />
+                    ) : (
+                      <div className="announce-art-fallback">
+                        <Disc3 size={17} />
+                      </div>
+                    )}
+                    {media.isSpotify && <span className="compact-spotify-dot" />}
+                  </div>
+
+                  <div className="announce-meta">
+                    <div className="announce-title">{media.title}</div>
+                    {media.artist && (
+                      <div className="announce-artist">{media.artist}</div>
+                    )}
+                  </div>
+
+                  <AudioVisualizer
+                    levels={levels}
+                    isPlaying={media.isPlaying}
+                    color={media.accentColor}
+                    secondaryColor={media.accentSecondary}
+                    size="md"
+                  />
+                </motion.div>
+              )}
+
+              {/* 8. EXPANDED MEDIA CARD */}
+              {mode === "expanded" && (
+                <motion.div
+                  key="expanded"
+                  className="view-expanded"
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -4 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <div className="expanded-header">
+                    <motion.div
+                      className="expanded-art-frame"
+                      animate={{ scale: media.isPlaying ? 1 : 0.93 }}
+                      transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                    >
+                      {media.artworkDataUrl ? (
+                        <motion.img
+                          key={media.trackId}
+                          src={media.artworkDataUrl}
+                          alt={media.title}
+                          className="expanded-art"
+                          initial={{ opacity: 0, scale: 0.9 }}
+                          animate={{ opacity: 1, scale: 1 }}
+                          transition={{ duration: 0.22 }}
+                        />
                       ) : (
-                        <Music2 size={12} className="source-generic-icon" />
+                        <div className="expanded-art-fallback">
+                          <Disc3 size={28} />
+                        </div>
                       )}
-                      <span className="expanded-source-name">
-                        {media.sourceApp || "Media"}
-                      </span>
+                    </motion.div>
+
+                    <div className="expanded-info">
+                      <div className="expanded-source-row">
+                        {media.isSpotify ? (
+                          <SpotifyBadge size={12} />
+                        ) : (
+                          <Music2 size={12} className="source-generic-icon" />
+                        )}
+                        <span className="expanded-source-name">
+                          {media.sourceApp || "Media"}
+                        </span>
+                      </div>
+
+                      <div className="expanded-title" title={media.title}>
+                        {media.title}
+                      </div>
+                      <div className="expanded-artist" title={media.artist}>
+                        {media.artist || media.album || "Artista sconosciuto"}
+                      </div>
                     </div>
 
-                    <div className="expanded-title" title={media.title}>
-                      {media.title}
-                    </div>
-                    <div className="expanded-artist" title={media.artist}>
-                      {media.artist || media.album || "Artista sconosciuto"}
+                    <div className="expanded-right-col">
+                      <button
+                        type="button"
+                        className="settings-trigger-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSettingsOpen(true);
+                        }}
+                        title="Impostazioni"
+                      >
+                        <Settings size={13} />
+                      </button>
+                      <AudioVisualizer
+                        levels={levels}
+                        isPlaying={media.isPlaying}
+                        color={media.accentColor}
+                        secondaryColor={media.accentSecondary}
+                        size="md"
+                      />
                     </div>
                   </div>
 
-                  <div className="expanded-right-col">
-                    <div className="expanded-mini-actions">
-                      <button
-                        type="button"
-                        className="theme-icon-btn"
-                        onClick={cyclePosition}
-                        title={`Posizione: ${zoneLabel(position)} (clicca o trascina per spostare)`}
-                      >
-                        <PositionIcon size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="theme-icon-btn"
-                        onClick={toggleTheme}
-                        title={
-                          theme === "glass"
-                            ? "Tema Glass attivo (clicca per Solido)"
-                            : "Tema Solido attivo (clicca per Glass)"
-                        }
-                      >
-                        {theme === "glass" ? <Sparkles size={12} /> : <Layers size={12} />}
-                      </button>
-                    </div>
-                    <AudioVisualizer
-                      levels={levels}
-                      isPlaying={media.isPlaying}
-                      color={media.accentColor}
-                      secondaryColor={media.accentSecondary}
-                      size="md"
-                    />
-                  </div>
-                </div>
-
-                {/* Progress bar */}
-                <div className="expanded-progress-wrap">
-                  <span className="time-label">{formatTime(elapsedSecs)}</span>
-                  <div
-                    className="progress-track"
-                    onClick={handleProgressClick}
-                    role="slider"
-                    aria-valuemin={0}
-                    aria-valuemax={Math.round(media.durationSecs)}
-                    aria-valuenow={Math.round(elapsedSecs)}
-                    tabIndex={0}
-                  >
+                  {/* Progress bar */}
+                  <div className="expanded-progress-wrap">
+                    <span className="time-label">{formatTime(elapsedSecs)}</span>
                     <div
-                      className="progress-fill"
-                      style={{
-                        width: `${progressPct}%`,
-                        background: `linear-gradient(90deg, rgba(${r}, ${g}, ${b}, 0.95), rgba(${r2}, ${g2}, ${b2}, 1))`,
-                      }}
-                    />
+                      className="progress-track"
+                      onClick={handleProgressClick}
+                      role="slider"
+                      aria-valuemin={0}
+                      aria-valuemax={Math.round(media.durationSecs)}
+                      aria-valuenow={Math.round(elapsedSecs)}
+                      tabIndex={0}
+                    >
+                      <div
+                        className="progress-fill"
+                        style={{
+                          width: `${progressPct}%`,
+                          background: `linear-gradient(90deg, rgba(${r}, ${g}, ${b}, 0.95), rgba(${r2}, ${g2}, ${b2}, 1))`,
+                        }}
+                      />
+                    </div>
+                    <span className="time-label">
+                      {media.durationSecs > 0 ? formatTime(media.durationSecs) : "--:--"}
+                    </span>
                   </div>
-                  <span className="time-label">
-                    {media.durationSecs > 0 ? formatTime(media.durationSecs) : "--:--"}
-                  </span>
-                </div>
 
-                {/* Controls */}
-                <MediaControls
-                  isPlaying={media.isPlaying}
-                  canPlayPause={media.canPlayPause}
-                  canNext={media.canNext}
-                  canPrevious={media.canPrevious}
-                  accentColor={media.accentColor}
-                  onPlayPause={() => invoke("media_play_pause").catch(() => {})}
-                  onNext={() => invoke("media_next").catch(() => {})}
-                  onPrevious={() => invoke("media_previous").catch(() => {})}
-                />
-              </motion.div>
-            )}
-          </AnimatePresence>
+                  {/* Controls */}
+                  <MediaControls
+                    isPlaying={media.isPlaying}
+                    canPlayPause={media.canPlayPause}
+                    canNext={media.canNext}
+                    canPrevious={media.canPrevious}
+                    accentColor={media.accentColor}
+                    onPlayPause={() => invoke("media_play_pause").catch(() => {})}
+                    onNext={() => invoke("media_next").catch(() => {})}
+                    onPrevious={() => invoke("media_previous").catch(() => {})}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
           )}
         </div>
       </motion.div>

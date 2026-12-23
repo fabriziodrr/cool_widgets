@@ -25,7 +25,8 @@ export interface AppNotification {
   appId: string;
   title: string;
   body: string;
-  iconDataUrl?: string | null;
+  appIconDataUrl?: string | null;
+  contactImageDataUrl?: string | null;
   accentColor: [number, number, number];
   arrivalMs: number;
 }
@@ -48,7 +49,8 @@ export type IslandMode =
   | "announce"
   | "expanded"
   | "notification"
-  | "quickshare";
+  | "quickshare"
+  | "settings";
 
 export const DEFAULT_MEDIA_STATE: MediaState = {
   hasSession: false,
