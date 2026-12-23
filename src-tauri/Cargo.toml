@@ -1,6 +1,6 @@
 [package]
 name = "cool-widgets"
-version = "0.2.0"
+version = "0.2.1"
 description = "Minimal glass Dynamic Island & desktop widgets for Windows"
 authors = ["Fabrizio"]
 edition = "2021"
