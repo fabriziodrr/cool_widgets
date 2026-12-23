@@ -7,6 +7,7 @@
 Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweight, native-feeling, and zero API keys required.
 
 ![Platform](https://img.shields.io/badge/Windows-11-0078D6?style=for-the-badge&logo=windows11&logoColor=white)
+![Release](https://img.shields.io/github/v/release/fabriziodrr/cool_widgets?style=for-the-badge&color=22c55e)
 ![Rust](https://img.shields.io/badge/Rust-1.80%2B-000000?style=for-the-badge&logo=rust&logoColor=white)
 ![Tauri](https://img.shields.io/badge/Tauri-v2-24C8D8?style=for-the-badge&logo=tauri&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?style=for-the-badge&logo=react&logoColor=black)
@@ -26,8 +27,10 @@ Built with **Rust**, **Tauri v2**, **Win32/WinRT**, and **React** — lightweigh
   - Captures system render audio in loopback mode and runs a lightweight 5-band Goertzel frequency analyzer in Rust.
   - Shuts down completely (**0% CPU**) whenever audio is paused.
 - **Real-Time Windows App Notifications**
-  - Reads live Windows Toast notifications (`wpndatabase.db`, read-only) from WhatsApp, Discord, Telegram, Mail, Chrome, Slack, Teams, VS Code, and more.
-  - Crisp app brand icons + automatic contact/logo thumbnail extraction from toast XML payloads, with smooth auto-dismiss (~4s) and bottom countdown bar.
+  - Reads live Windows Toast notifications (`wpndatabase.db`, read-only) from WhatsApp, Discord, Telegram, Antigravity, Mail, Chrome, Slack, Teams, VS Code, and more.
+  - Extracts **real native Windows application icons** via Shell (`shell:AppsFolder` + `IShellItemImageFactory`) + contact avatars from toast XML payloads, with **configurable auto-dismiss duration (2s–12s)** and a live countdown hairline.
+- **Built-In Settings Panel (`⚙`)**
+  - Open directly from the pill or System Tray to configure **Theme** (`Glass` / `Solid`), **Base Position** (`Left` / `Center` / `Right`), **Notification Duration** (`2s–12s` + instant test button), and **Auto-Hide in Fullscreen** — all persisted automatically.
 - **Instant Drag & Drop to Android via Quick Share**
   - Drag any file(s) from File Explorer or Desktop straight onto the pill bar.
   - Automatically blooms into a **Quick Share** drop zone and launches **Google Quick Share for Windows** directly onto the Android send screen (`--files-from=context-menu`).
@@ -103,7 +106,17 @@ cool_widgets/
 
 ---
 
-## Getting Started
+## Download (Ready to Run)
+
+Grab the latest pre-built Windows installer or standalone portable `.exe` from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
+
+- **`Cool Widgets_0.1.0_x64-setup.exe`** — Recommended Windows installer (NSIS)
+- **`Cool Widgets_0.1.0_x64_en-US.msi`** — Windows MSI package
+- **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
+
+---
+
+## Getting Started (Build from Source)
 
 ### Prerequisites
 

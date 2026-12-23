@@ -1,0 +1,66 @@
+name: Release Cool Widgets
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build and publish Tauri release (MSI + NSIS)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: "Cool Widgets ${{ github.ref_name }}"
+          releaseBody: |
+            ## Cool Widgets ${{ github.ref_name }} — Windows 11 Dynamic Island
+
+            ### Included Downloads
+            - **`Cool Widgets_*_x64-setup.exe`** — Recommended Windows installer (NSIS)
+            - **`Cool Widgets_*_x64_en-US.msi`** — Windows MSI package
+            - **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
+
+            ### Highlights
+            - Minimal frosted **Glass** & matte **Solid** themes (switchable anytime)
+            - Native **Spotify & Windows Media** controls (GSMTC) + live **WASAPI audio visualizer**
+            - Real-time **Windows app notifications** with native Shell application icons & configurable auto-dismiss timer (`2s–12s`)
+            - Instant drag-and-drop file sharing to Android via **Google Quick Share**
+            - Draggable & snap-to-zone positioning (**Left / Center / Right**) + built-in **Settings (`⚙`)** panel
+          releaseDraft: false
+          prerelease: false
+
+      - name: Upload standalone portable executable
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Copy-Item "src-tauri/target/release/cool-widgets.exe" "cool-widgets-portable-x64.exe"
+          gh release upload "${{ github.ref_name }}" "cool-widgets-portable-x64.exe" --clobber
