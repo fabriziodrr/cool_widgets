@@ -1184,19 +1184,28 @@ body,
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 10px;
+  padding: 4px 11px 4px 9px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  background: rgba(255, 255, 255, 0.14);
-  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.92);
+  color: #090b10;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-shadow: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
   cursor: pointer;
-  transition: background 0.15s ease;
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 
 .settings-close-btn:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: #ffffff;
+  transform: scale(1.03);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+}
+
+.settings-close-btn:active {
+  transform: scale(0.96);
 }
 
 .settings-rows {

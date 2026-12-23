@@ -1,5 +1,5 @@
 import React from "react";
-import { Bell, Layers, Settings, Sparkles, X } from "lucide-react";
+import { Bell, Check, Layers, Settings, Sparkles } from "lucide-react";
 import { PillPosition, PillTheme } from "../types/media";
 
 interface SettingsPanelProps {
@@ -44,7 +44,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           onClick={onClose}
           title="Chiudi impostazioni (Esc)"
         >
-          <X size={13} />
+          <Check size={12} strokeWidth={2.6} />
           <span>Fatto</span>
         </button>
       </div>
