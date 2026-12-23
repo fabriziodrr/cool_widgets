@@ -46,8 +46,8 @@ const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: nu
   expanded: { width: 398, height: 172, radius: 28 },
   notification: { width: 360, height: 70, radius: 24 },
   quickshare: { width: 344, height: 86, radius: 26 },
-  settings: { width: 396, height: 262, radius: 26 },
-  clipboard: { width: 396, height: 248, radius: 26 },
+  settings: { width: 402, height: 308, radius: 24 },
+  clipboard: { width: 396, height: 256, radius: 24 },
 };
 
 const SPRING_CONFIG = {
