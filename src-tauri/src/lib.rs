@@ -1,4 +1,5 @@
 mod audio;
+mod backdrop;
 mod clipboard;
 mod devports;
 mod hardware;
@@ -9,6 +10,7 @@ mod shelf;
 mod system;
 mod window;
 
+use backdrop::BackdropState;
 use clipboard::{ClipboardEntry, ClipboardHistoryState};
 use devports::DevPortEntry;
 use hardware::{PrivacyStatus, VolumeState};
@@ -119,6 +121,16 @@ fn update_hit_box(
 }
 
 #[tauri::command]
+fn set_backdrop_mode(
+    app: AppHandle,
+    state: State<'_, Arc<BackdropState>>,
+    active: bool,
+    live_desktop: bool,
+) {
+    state.set_mode(&app, active, live_desktop);
+}
+
+#[tauri::command]
 fn sync_theme_menu(state: State<'_, Arc<TrayMenuState>>, theme: String) {
     let is_glass = theme != "solid";
     if let Ok(g) = state.glass_item.lock() {
@@ -138,6 +150,7 @@ fn set_island_position(
     app: AppHandle,
     overlay: State<'_, Arc<WindowOverlayState>>,
     tray: State<'_, Arc<TrayMenuState>>,
+    backdrop: State<'_, Arc<BackdropState>>,
     position: String,
     animate: Option<bool>,
 ) {
@@ -149,6 +162,7 @@ fn set_island_position(
     if let Some(win) = app.get_webview_window("island") {
         window::position_island(&win, pos, animate.unwrap_or(true));
     }
+    backdrop.request_refresh();
 }
 
 #[tauri::command]
@@ -271,6 +285,18 @@ fn shelf_clear(app: AppHandle, state: State<'_, Arc<FileShelfState>>) {
     state.clear(&app);
 }
 
+#[tauri::command]
+fn shelf_start_drag(
+    app: AppHandle,
+    state: State<'_, Arc<FileShelfState>>,
+    overlay: State<'_, Arc<WindowOverlayState>>,
+    id: u64,
+) {
+    if let Some(p) = state.get_path(id) {
+        shelf::start_drag_out(app, vec![p], Arc::clone(&overlay.is_dragging_out));
+    }
+}
+
 // --- Dev Ports Monitor commands ---
 #[tauri::command]
 fn get_dev_ports() -> Vec<DevPortEntry> {
@@ -366,6 +392,9 @@ pub fn run() {
 
                 island.on_window_event(move |event| {
                     if let WindowEvent::DragDrop(dd) = event {
+                        if drag_overlay.is_dragging_out.load(Ordering::Relaxed) {
+                            return;
+                        }
                         match dd {
                             DragDropEvent::Enter { paths, position } => {
                                 drag_overlay.is_dragging_files.store(true, Ordering::Relaxed);
@@ -517,7 +546,9 @@ pub fn run() {
             let clipboard_state = clipboard::start_clipboard_watcher(handle.clone());
             app.manage(clipboard_state);
 
-            // 5. Start Hardware monitors, Dev Ports monitor & Global Hotkeys (Alt+V)
+            // 5. Start Hardware monitors, Dev Ports monitor, Backdrop capture & Global Hotkeys (Alt+V)
+            let backdrop_state = backdrop::start_backdrop_service(handle.clone());
+            app.manage(Arc::clone(&backdrop_state));
             hardware::start_hardware_monitors(handle.clone());
             devports::start_dev_ports_monitor(handle.clone());
             system::start_global_hotkeys(handle.clone(), Arc::clone(&overlay_state.user_hidden));
@@ -740,6 +771,7 @@ pub fn run() {
             media_previous,
             media_seek,
             update_hit_box,
+            set_backdrop_mode,
             sync_theme_menu,
             set_island_position,
             set_auto_hide_fullscreen,
@@ -760,6 +792,7 @@ pub fn run() {
             shelf_send_quickshare,
             shelf_remove_item,
             shelf_clear,
+            shelf_start_drag,
             get_dev_ports,
             open_dev_port,
             kill_dev_port,
