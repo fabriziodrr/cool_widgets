@@ -280,8 +280,25 @@ fn shelf_send_quickshare(state: State<'_, Arc<FileShelfState>>, id: u64) -> bool
 fn shelf_share_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
     if let Some(p) = state.get_path(id) {
         let handle = app.clone();
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
         std::thread::spawn(move || {
-            let _ = nearby::share_files_native(&handle, &[p]);
+            let res = nearby::share_files_native(&handle, &[p]);
+            if !res.ok {
+                let _ = handle.emit(
+                    "quickshare-drag",
+                    FileDropPayload {
+                        state: "error".into(),
+                        target: "nearby".into(),
+                        count: 1,
+                        names: vec![name],
+                        message: Some(res.message),
+                        installed: true,
+                    },
+                );
+            }
         });
         return true;
     }
@@ -299,9 +316,23 @@ fn shelf_share_all_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>)
     if paths.is_empty() {
         return false;
     }
+    let count = paths.len();
     let handle = app.clone();
     std::thread::spawn(move || {
-        let _ = nearby::share_files_native(&handle, &paths);
+        let res = nearby::share_files_native(&handle, &paths);
+        if !res.ok {
+            let _ = handle.emit(
+                "quickshare-drag",
+                FileDropPayload {
+                    state: "error".into(),
+                    target: "nearby".into(),
+                    count,
+                    names: vec![],
+                    message: Some(res.message),
+                    installed: true,
+                },
+            );
+        }
     });
     true
 }
