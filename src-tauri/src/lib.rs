@@ -30,6 +30,7 @@ struct TrayMenuState {
     pos_left_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pos_center_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pos_right_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    autohide_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
 }
 
 impl TrayMenuState {
@@ -47,6 +48,14 @@ impl TrayMenuState {
         if let Ok(g) = self.pos_right_item.lock() {
             if let Some(ref item) = *g {
                 let _ = item.set_checked(pos == IslandPosition::Right);
+            }
+        }
+    }
+
+    fn sync_autohide_check(&self, enabled: bool) {
+        if let Ok(g) = self.autohide_item.lock() {
+            if let Some(ref item) = *g {
+                let _ = item.set_checked(enabled);
             }
         }
     }
@@ -126,6 +135,21 @@ fn set_island_position(
     if let Some(win) = app.get_webview_window("island") {
         window::position_island(&win, pos, animate.unwrap_or(true));
     }
+}
+
+#[tauri::command]
+fn set_auto_hide_fullscreen(
+    overlay: State<'_, Arc<WindowOverlayState>>,
+    tray: State<'_, Arc<TrayMenuState>>,
+    enabled: bool,
+) {
+    overlay.auto_hide_fullscreen.store(enabled, Ordering::Relaxed);
+    tray.sync_autohide_check(enabled);
+}
+
+#[tauri::command]
+fn trigger_test_notification(app: AppHandle) {
+    notifications::emit_test_notification(app);
 }
 
 #[tauri::command]
@@ -251,10 +275,12 @@ pub fn run() {
             audio::start_audio_visualizer(handle.clone(), Arc::clone(&media_state.is_playing_flag));
             app.manage(media_state);
 
-            // 3. Start Windows App Notifications listener (wpndatabase.db)
+            // 3. Start Windows App Notifications listener (wpndatabase.db + real Windows Shell icons)
             notifications::start_notification_listener(handle.clone());
 
-            // 4. Build System Tray menu (Theme + Position + Test Notification)
+            // 4. Build System Tray menu
+            let settings_item =
+                MenuItem::with_id(app, "open_settings", "Impostazioni", true, None::<&str>)?;
             let toggle_item =
                 MenuItem::with_id(app, "toggle", "Mostra / Nascondi Island", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
@@ -319,12 +345,14 @@ pub fn run() {
                 pos_left_item: Mutex::new(Some(pos_left_item.clone())),
                 pos_center_item: Mutex::new(Some(pos_center_item.clone())),
                 pos_right_item: Mutex::new(Some(pos_right_item.clone())),
+                autohide_item: Mutex::new(Some(autohide_item.clone())),
             });
             app.manage(Arc::clone(&tray_state));
 
             let menu = Menu::with_items(
                 app,
                 &[
+                    &settings_item,
                     &toggle_item,
                     &sep1,
                     &theme_glass_item,
@@ -350,6 +378,11 @@ pub fn run() {
                 .menu(&menu)
                 .tooltip("Cool Widgets — Dynamic Island")
                 .on_menu_event(move |app, event| match event.id.as_ref() {
+                    "open_settings" => {
+                        tray_overlay.user_hidden.store(false, Ordering::Relaxed);
+                        let _ = app.emit("user-hidden-changed", false);
+                        let _ = app.emit("open-settings", ());
+                    }
                     "toggle" => {
                         let was_hidden = tray_overlay.user_hidden.fetch_xor(true, Ordering::Relaxed);
                         let _ = app.emit("user-hidden-changed", !was_hidden);
@@ -383,10 +416,12 @@ pub fn run() {
                         let prev = tray_overlay
                             .auto_hide_fullscreen
                             .fetch_xor(true, Ordering::Relaxed);
-                        let _ = autohide_item.set_checked(!prev);
+                        let next = !prev;
+                        tray_state_cb.sync_autohide_check(next);
+                        let _ = app.emit("autohide-changed", next);
                     }
                     "test_notif" => {
-                        notifications::emit_test_notification(app);
+                        notifications::emit_test_notification(app.clone());
                     }
                     "quit" => {
                         app.exit(0);
@@ -411,6 +446,8 @@ pub fn run() {
             update_hit_box,
             sync_theme_menu,
             set_island_position,
+            set_auto_hide_fullscreen,
+            trigger_test_notification,
             begin_pill_drag,
             open_quick_share_download
         ])
