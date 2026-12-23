@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -14,7 +15,10 @@ pub struct AppNotification {
     pub app_id: String,
     pub title: String,
     pub body: String,
-    pub icon_data_url: Option<String>,
+    /// Real Windows application icon extracted via Shell (`shell:AppsFolder\<PrimaryId>`)
+    pub app_icon_data_url: Option<String>,
+    /// Optional contact/sender image embedded in the Toast XML payload
+    pub contact_image_data_url: Option<String>,
     pub accent_color: [u8; 3],
     pub arrival_ms: u64,
 }
@@ -28,51 +32,64 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-pub fn emit_test_notification(app: &AppHandle) {
+/// Emits a realistic test notification cycling through real installed apps on Windows
+/// (extracting their genuine Windows application icon via Shell).
+pub fn emit_test_notification(app: AppHandle) {
     let idx = TEST_NOTIF_INDEX.fetch_add(1, Ordering::Relaxed) % 4;
-    let (app_name, app_key, title, body, accent_color) = match idx {
-        0 => (
-            "WhatsApp",
-            "whatsapp",
-            "Marco",
-            "Ci vediamo stasera alle 20:30?",
-            [37, 211, 102],
-        ),
-        1 => (
-            "Discord",
-            "discord",
-            "#generale · Alex",
-            "Ho pushato il nuovo build su main!",
-            [88, 101, 242],
-        ),
-        2 => (
-            "Telegram",
-            "telegram",
-            "Gruppo Dev",
-            "Guarda questo widget in Rust",
-            [42, 171, 238],
-        ),
-        _ => (
-            "Mail",
-            "mail",
-            "Nuova email ricevuta",
-            "Conferma spedizione del tuo ordine",
-            [14, 165, 233],
-        ),
-    };
+    std::thread::spawn(move || {
+        #[cfg(windows)]
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(
+                None,
+                windows::Win32::System::Com::COINIT_APARTMENTTHREADED,
+            );
+        }
 
-    let notif = AppNotification {
-        id: now_ms() as i64,
-        app_name: app_name.into(),
-        app_key: app_key.into(),
-        app_id: app_key.into(),
-        title: title.into(),
-        body: body.into(),
-        icon_data_url: None,
-        accent_color,
-        arrival_ms: now_ms(),
-    };
-    let _ = app.emit("app-notification", &notif);
+        let (primary_id, title, body) = match idx {
+            0 => (
+                "electron.app.Antigravity",
+                "Antigravity",
+                "Impostazioni e icone reali delle app pronte!",
+            ),
+            1 => (
+                "com.squirrel.Discord.Discord",
+                "#generale · Alex",
+                "Ho pushato il nuovo build su main!",
+            ),
+            2 => (
+                "Chrome",
+                "Google Chrome",
+                "Download completato senza errori",
+            ),
+            _ => (
+                "MSTeams_8wekyb3d8bbwe!MSTeams",
+                "Microsoft Teams",
+                "Riunione di sync tra 5 minuti",
+            ),
+        };
+
+        let (app_name, app_key, accent_color) = resolve_app_identity(primary_id);
+        let app_icon_data_url = extract_windows_app_icon(primary_id);
+
+        let notif = AppNotification {
+            id: now_ms() as i64,
+            app_name,
+            app_key,
+            app_id: primary_id.into(),
+            title: title.into(),
+            body: body.into(),
+            app_icon_data_url,
+            contact_image_data_url: None,
+            accent_color,
+            arrival_ms: now_ms(),
+        };
+        let _ = app.emit("app-notification", &notif);
+
+        #[cfg(windows)]
+        unsafe {
+            windows::Win32::System::Com::CoUninitialize();
+        }
+    });
 }
 
 #[cfg(windows)]
@@ -81,8 +98,16 @@ pub fn start_notification_listener(app: AppHandle) {
         .name("wpn-notifications".into())
         .spawn(move || {
             use rusqlite::{Connection, OpenFlags};
+            use windows::Win32::System::Com::{
+                CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED,
+            };
+
+            unsafe {
+                let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            }
 
             let Ok(local_app_data) = std::env::var("LOCALAPPDATA") else {
+                unsafe { CoUninitialize() };
                 return;
             };
             let db_path = PathBuf::from(local_app_data)
@@ -101,6 +126,9 @@ pub fn start_notification_listener(app: AppHandle) {
                 let _ = conn.busy_timeout(Duration::from_millis(250));
                 Some(conn)
             };
+
+            // Cache extracted app icons per PrimaryId so each app icon is extracted only once
+            let mut icon_cache: HashMap<String, Option<String>> = HashMap::new();
 
             let mut last_seen_id: i64 = 0;
             if let Some(conn) = open_ro() {
@@ -170,7 +198,13 @@ pub fn start_notification_listener(app: AppHandle) {
                     }
 
                     let (app_name, app_key, accent_color) = resolve_app_identity(&primary_id);
-                    let icon_data_url = extract_toast_image_data_url(&payload_str);
+
+                    let app_icon_data_url = icon_cache
+                        .entry(primary_id.clone())
+                        .or_insert_with(|| extract_windows_app_icon(&primary_id))
+                        .clone();
+
+                    let contact_image_data_url = extract_toast_image_data_url(&payload_str);
 
                     let (title, body) = if texts.len() >= 3
                         && texts[0].eq_ignore_ascii_case(&app_name)
@@ -195,7 +229,8 @@ pub fn start_notification_listener(app: AppHandle) {
                         app_id: primary_id,
                         title,
                         body,
-                        icon_data_url,
+                        app_icon_data_url,
+                        contact_image_data_url,
                         accent_color,
                         arrival_ms: now_ms(),
                     };
@@ -203,12 +238,173 @@ pub fn start_notification_listener(app: AppHandle) {
                     let _ = app.emit("app-notification", &notif);
                 }
             }
+
+            #[allow(unreachable_code)]
+            unsafe {
+                CoUninitialize();
+            }
         })
         .ok();
 }
 
 #[cfg(not(windows))]
 pub fn start_notification_listener(_app: AppHandle) {}
+
+/// Extracts the real Windows icon (64x64 RGBA PNG data URL) for any installed app AUMID
+/// or executable path via `SHCreateItemFromParsingName` + `IShellItemImageFactory::GetImage`.
+#[cfg(windows)]
+fn extract_windows_app_icon(primary_id: &str) -> Option<String> {
+    if primary_id.trim().is_empty() {
+        return None;
+    }
+
+    // 1. Primary path: `shell:AppsFolder\<PrimaryId>` resolves BOTH UWP/MSIX apps and Win32/Electron AUMIDs!
+    let apps_folder_uri = format!("shell:AppsFolder\\{}", primary_id);
+    if let Some(png) = extract_shell_item_icon(&apps_folder_uri, 64) {
+        return Some(png);
+    }
+
+    // 2. If PrimaryId is already a filesystem executable path (e.g. C:\...\App.exe)
+    if PathBuf::from(primary_id).exists() {
+        if let Some(png) = extract_shell_item_icon(primary_id, 64) {
+            return Some(png);
+        }
+    }
+
+    // 3. Fallback for Electron/local apps in `%LOCALAPPDATA%\Programs\<Name>\<Name>.exe`
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let short = primary_id
+            .trim_start_matches("electron.app.")
+            .rsplit('.')
+            .next()
+            .unwrap_or(primary_id);
+        let candidate = PathBuf::from(local)
+            .join("Programs")
+            .join(short)
+            .join(format!("{}.exe", short));
+        if candidate.is_file() {
+            if let Some(png) = extract_shell_item_icon(&candidate.to_string_lossy(), 64) {
+                return Some(png);
+            }
+        }
+    }
+
+    None
+}
+
+#[cfg(windows)]
+fn extract_shell_item_icon(parsing_name: &str, size: i32) -> Option<String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::SIZE;
+    use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
+    use windows::Win32::UI::Shell::{
+        IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
+        SIIGBF_RESIZETOFIT,
+    };
+
+    unsafe {
+        let wide = HSTRING::from(parsing_name);
+        let factory: IShellItemImageFactory =
+            SHCreateItemFromParsingName(&wide, None).ok()?;
+
+        let desired = SIZE { cx: size, cy: size };
+        let hbitmap: HBITMAP = factory
+            .GetImage(desired, SIIGBF_ICONONLY | SIIGBF_BIGGERSIZEOK)
+            .or_else(|_| factory.GetImage(desired, SIIGBF_RESIZETOFIT))
+            .ok()?;
+
+        if hbitmap.0.is_null() {
+            return None;
+        }
+
+        let result = hbitmap_to_png_data_url(hbitmap);
+        let _ = DeleteObject(hbitmap);
+        result
+    }
+}
+
+#[cfg(windows)]
+unsafe fn hbitmap_to_png_data_url(
+    hbitmap: windows::Win32::Graphics::Gdi::HBITMAP,
+) -> Option<String> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{
+        GetDC, GetDIBits, GetObjectW, ReleaseDC, BITMAP, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+        DIB_RGB_COLORS,
+    };
+
+    let mut bmp = BITMAP::default();
+    let got = GetObjectW(
+        hbitmap,
+        std::mem::size_of::<BITMAP>() as i32,
+        Some(&mut bmp as *mut _ as *mut core::ffi::c_void),
+    );
+    if got == 0 || bmp.bmWidth <= 0 || bmp.bmHeight <= 0 {
+        return None;
+    }
+
+    let w = bmp.bmWidth as u32;
+    let h = bmp.bmHeight as u32;
+
+    let mut bi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w as i32,
+            biHeight: -(h as i32), // Top-down DIB
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+
+    let mut bgra = vec![0u8; (w * h * 4) as usize];
+    let hdc = GetDC(HWND::default());
+    let scanlines = GetDIBits(
+        hdc,
+        hbitmap,
+        0,
+        h,
+        Some(bgra.as_mut_ptr() as *mut core::ffi::c_void),
+        &mut bi,
+        DIB_RGB_COLORS,
+    );
+    let _ = ReleaseDC(HWND::default(), hdc);
+
+    if scanlines == 0 {
+        return None;
+    }
+
+    // Check if alpha channel is completely zero (some legacy icons have 0 alpha)
+    let has_alpha = bgra.chunks_exact(4).any(|px| px[3] != 0);
+
+    // Convert BGRA -> RGBA (and un-premultiply if needed)
+    let mut rgba = vec![0u8; (w * h * 4) as usize];
+    for (src, dst) in bgra.chunks_exact(4).zip(rgba.chunks_exact_mut(4)) {
+        let a = if has_alpha { src[3] } else { 255 };
+        dst[0] = src[2];
+        dst[1] = src[1];
+        dst[2] = src[0];
+        dst[3] = a;
+    }
+
+    let img = image::RgbaImage::from_raw(w, h, rgba)?;
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(img)
+        .write_to(&mut out, image::ImageFormat::Png)
+        .ok()?;
+
+    Some(format!(
+        "data:image/png;base64,{}",
+        BASE64.encode(out.into_inner())
+    ))
+}
+
+#[cfg(not(windows))]
+fn extract_windows_app_icon(_primary_id: &str) -> Option<String> {
+    None
+}
 
 fn file_change_signature(db: &PathBuf, wal: &PathBuf) -> Option<(u64, u64)> {
     let f = |p: &PathBuf| -> u64 {
@@ -226,8 +422,6 @@ fn file_change_signature(db: &PathBuf, wal: &PathBuf) -> Option<(u64, u64)> {
     Some((f(db), f(wal)))
 }
 
-/// Extracts a local `<image src="..."/>` (e.g., WhatsApp contact avatar or appLogoOverride)
-/// from the Toast XML and returns a compact 72x72 PNG data URL if readable.
 fn extract_toast_image_data_url(xml: &str) -> Option<String> {
     let mut rest = xml;
     let mut fallback_src: Option<String> = None;
