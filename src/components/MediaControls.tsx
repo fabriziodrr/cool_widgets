@@ -1,7 +1,10 @@
 import React from "react";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
+import { TRANSLATIONS } from "../i18n";
+import { AppLocale } from "../types/media";
 
 interface MediaControlsProps {
+  locale: AppLocale;
   isPlaying: boolean;
   canPlayPause: boolean;
   canNext: boolean;
@@ -13,6 +16,7 @@ interface MediaControlsProps {
 }
 
 export const MediaControls: React.FC<MediaControlsProps> = ({
+  locale,
   isPlaying,
   canPlayPause,
   canNext,
@@ -23,6 +27,7 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
   onPrevious,
 }) => {
   const [r, g, b] = accentColor;
+  const t = TRANSLATIONS[locale].media;
 
   return (
     <div className="media-controls">
@@ -34,7 +39,7 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
           e.stopPropagation();
           onPrevious();
         }}
-        title="Traccia precedente"
+        title={t.prevTrack}
       >
         <SkipBack size={17} fill="currentColor" strokeWidth={1.8} />
       </button>
@@ -50,7 +55,7 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
           e.stopPropagation();
           onPlayPause();
         }}
-        title={isPlaying ? "Pausa" : "Riproduci"}
+        title={isPlaying ? t.pause : t.play}
       >
         {isPlaying ? (
           <Pause size={16} fill="currentColor" strokeWidth={2} />
@@ -72,7 +77,7 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
           e.stopPropagation();
           onNext();
         }}
-        title="Traccia successiva"
+        title={t.nextTrack}
       >
         <SkipForward size={17} fill="currentColor" strokeWidth={1.8} />
       </button>

@@ -13,7 +13,9 @@ import {
   Share2,
   UploadCloud,
 } from "lucide-react";
+import { TRANSLATIONS } from "../i18n";
 import {
+  AppLocale,
   AppNotification,
   ClipboardEntry,
   DEFAULT_MEDIA_STATE,
@@ -34,6 +36,7 @@ const THEME_STORAGE_KEY = "cool-widgets-theme";
 const POSITION_STORAGE_KEY = "cool-widgets-position";
 const NOTIF_DURATION_STORAGE_KEY = "cool-widgets-notif-duration";
 const AUTOHIDE_STORAGE_KEY = "cool-widgets-autohide-fullscreen";
+const LOCALE_STORAGE_KEY = "cool-widgets-locale";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
   idle: { width: 256, height: 36, radius: 19 },
@@ -43,8 +46,8 @@ const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: nu
   expanded: { width: 398, height: 172, radius: 28 },
   notification: { width: 360, height: 70, radius: 24 },
   quickshare: { width: 344, height: 86, radius: 26 },
-  settings: { width: 382, height: 228, radius: 28 },
-  clipboard: { width: 396, height: 248, radius: 28 },
+  settings: { width: 396, height: 262, radius: 26 },
+  clipboard: { width: 396, height: 248, radius: 26 },
 };
 
 const SPRING_CONFIG = {
@@ -76,6 +79,11 @@ const SpotifyBadge: React.FC<{ size?: number }> = ({ size = 13 }) => (
 );
 
 export const DynamicIsland: React.FC = () => {
+  const [locale, setLocale] = useState<AppLocale>(() => {
+    const saved = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    return saved === "en" ? "en" : "it";
+  });
+
   const [theme, setTheme] = useState<PillTheme>(() => {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
     return saved === "solid" ? "solid" : "glass";
@@ -130,6 +138,11 @@ export const DynamicIsland: React.FC = () => {
   const announceTimerRef = useRef<number | null>(null);
   const prevTrackRef = useRef<string>("");
   const prevPlayingRef = useRef<boolean>(false);
+
+  const applyLocale = useCallback((next: AppLocale) => {
+    setLocale(next);
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+  }, []);
 
   const applyTheme = useCallback((next: PillTheme, syncBackend = true) => {
     setTheme(next);
@@ -475,8 +488,14 @@ export const DynamicIsland: React.FC = () => {
     announcing,
   ]);
 
-  const dims = DIMENSIONS[mode];
+  const baseDims = DIMENSIONS[mode];
+  // Give a bit of extra horizontal room for AM/PM in English idle clock
+  const dims =
+    locale === "en" && (mode === "idle" || mode === "idle-hover")
+      ? { ...baseDims, width: baseDims.width + 20 }
+      : baseDims;
   const hidden = fullscreenHidden || userHidden;
+  const t = TRANSLATIONS[locale];
 
   // Keep Rust click-through hitbox synced with current pill geometry
   const syncHitBox = useCallback(() => {
@@ -545,9 +564,6 @@ export const DynamicIsland: React.FC = () => {
       ? Math.max(0, Math.min(100, (elapsedSecs / media.durationSecs) * 100))
       : 0;
 
-  const zoneLabel = (z: PillPosition) =>
-    z === "left" ? "Sinistra" : z === "right" ? "Destra" : "Centro";
-
   return (
     <div className={`island-stage align-${position}`}>
       <motion.div
@@ -610,7 +626,7 @@ export const DynamicIsland: React.FC = () => {
             <div className="view-drag-snap">
               <MoveHorizontal size={14} />
               <span>
-                Aggancia: <strong>{zoneLabel(dragPreviewZone)}</strong>
+                {t.misc.snapTo} <strong>{t.misc.zoneLabel(dragPreviewZone)}</strong>
               </span>
             </div>
           ) : (
@@ -639,25 +655,24 @@ export const DynamicIsland: React.FC = () => {
                     <div className="qs-title">
                       {quickShare.state === "enter" &&
                         (quickShare.count > 1
-                          ? `Rilascia ${quickShare.count} file su Quick Share`
-                          : "Rilascia per inviare ad Android")}
-                      {quickShare.state === "sending" && "Apertura Quick Share..."}
+                          ? t.quickshare.dropMultiple(quickShare.count)
+                          : t.quickshare.dropSingle)}
+                      {quickShare.state === "sending" && t.quickshare.opening}
                       {quickShare.state === "sent" &&
-                        (quickShare.message || "Quick Share aperto sull'invio")}
-                      {quickShare.state === "error" && "Quick Share non pronto"}
+                        (quickShare.message || t.quickshare.sentFallback)}
+                      {quickShare.state === "error" && t.quickshare.notReady}
                     </div>
 
                     <div className="qs-sub">
                       {quickShare.state === "enter" &&
                         (quickShare.names.length > 0
                           ? quickShare.names.join(", ")
-                          : "Quick Share per Android")}
+                          : t.quickshare.androidSub)}
                       {quickShare.state === "sending" &&
-                        (quickShare.names[0] || "Preparazione file...")}
-                      {quickShare.state === "sent" &&
-                        "Seleziona il tuo telefono Android nella finestra"}
+                        (quickShare.names[0] || t.quickshare.preparing)}
+                      {quickShare.state === "sent" && t.quickshare.selectPhone}
                       {quickShare.state === "error" &&
-                        (quickShare.message || "Installa Google Quick Share")}
+                        (quickShare.message || t.quickshare.installHint)}
                     </div>
                   </div>
 
@@ -669,10 +684,10 @@ export const DynamicIsland: React.FC = () => {
                         e.stopPropagation();
                         invoke("open_quick_share_download").catch(() => {});
                       }}
-                      title="Scarica Google Quick Share per Windows"
+                      title={t.quickshare.downloadTitle}
                     >
                       <Download size={13} />
-                      <span>Scarica</span>
+                      <span>{t.quickshare.download}</span>
                     </button>
                   )}
                 </motion.div>
@@ -688,6 +703,7 @@ export const DynamicIsland: React.FC = () => {
                   transition={{ duration: 0.18 }}
                 >
                   <ClipboardPanel
+                    locale={locale}
                     items={clipboardItems}
                     onCopy={async (id, text) => {
                       const ok = await invoke<boolean>("clipboard_copy_item", {
@@ -722,10 +738,12 @@ export const DynamicIsland: React.FC = () => {
                   transition={{ duration: 0.18 }}
                 >
                   <SettingsPanel
+                    locale={locale}
                     theme={theme}
                     position={position}
                     notifDurationSecs={notifDurationSecs}
                     autoHideFullscreen={autoHideFullscreen}
+                    onLocaleChange={applyLocale}
                     onThemeChange={(t) => applyTheme(t, true)}
                     onPositionChange={(p) => applyPosition(p, true, true)}
                     onNotifDurationChange={applyNotifDuration}
@@ -740,7 +758,7 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 3. WINDOWS APP NOTIFICATION VIEW */}
+              {/* 4. WINDOWS APP NOTIFICATION VIEW */}
               {mode === "notification" && activeNotif && (
                 <motion.div
                   key={`notif-${activeNotif.seq}`}
@@ -801,7 +819,7 @@ export const DynamicIsland: React.FC = () => {
                     <div className="notif-top-row">
                       <span className="notif-app">{activeNotif.appName}</span>
                       <span className="notif-sep">·</span>
-                      <span className="notif-now">ora</span>
+                      <span className="notif-now">{t.misc.now}</span>
                     </div>
                     <div className="notif-title">{activeNotif.title}</div>
                     {activeNotif.body && (
@@ -825,7 +843,7 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 4. IDLE PIXEL CLOCK PILL (HH:MM:SS + DATE) */}
+              {/* 5. IDLE PIXEL CLOCK PILL (HH:MM:SS + DATE) */}
               {mode === "idle" && (
                 <motion.div
                   key="idle"
@@ -834,11 +852,11 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <PixelClock date={now} />
+                  <PixelClock date={now} locale={locale} />
                 </motion.div>
               )}
 
-              {/* 5. IDLE HOVER (PIXEL CLOCK + CLIPBOARD & SETTINGS BUTTONS) */}
+              {/* 6. IDLE HOVER (PIXEL CLOCK + CLIPBOARD & SETTINGS BUTTONS) */}
               {mode === "idle-hover" && (
                 <motion.div
                   key="idle-hover"
@@ -847,7 +865,7 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <PixelClock date={now} stacked />
+                  <PixelClock date={now} locale={locale} stacked />
 
                   <div className="idle-hover-actions">
                     <button
@@ -858,7 +876,7 @@ export const DynamicIsland: React.FC = () => {
                         setSettingsOpen(false);
                         setClipboardOpen(true);
                       }}
-                      title="Cronologia appunti"
+                      title={t.clipboard.openTitle}
                     >
                       <ClipboardList size={13} />
                       {clipboardItems.length > 0 && (
@@ -874,7 +892,7 @@ export const DynamicIsland: React.FC = () => {
                         setClipboardOpen(false);
                         setSettingsOpen(true);
                       }}
-                      title="Apri Impostazioni"
+                      title={t.misc.openSettings}
                     >
                       <Settings size={13} />
                     </button>
@@ -1021,7 +1039,7 @@ export const DynamicIsland: React.FC = () => {
                         {media.title}
                       </div>
                       <div className="expanded-artist" title={media.artist}>
-                        {media.artist || media.album || "Artista sconosciuto"}
+                        {media.artist || media.album || t.media.unknownArtist}
                       </div>
                     </div>
 
@@ -1035,7 +1053,7 @@ export const DynamicIsland: React.FC = () => {
                             setSettingsOpen(false);
                             setClipboardOpen(true);
                           }}
-                          title="Cronologia appunti"
+                          title={t.clipboard.openTitle}
                         >
                           <ClipboardList size={12} />
                           {clipboardItems.length > 0 && (
@@ -1050,7 +1068,7 @@ export const DynamicIsland: React.FC = () => {
                             setClipboardOpen(false);
                             setSettingsOpen(true);
                           }}
-                          title="Impostazioni"
+                          title={t.misc.openSettings}
                         >
                           <Settings size={13} />
                         </button>
@@ -1092,6 +1110,7 @@ export const DynamicIsland: React.FC = () => {
 
                   {/* Controls */}
                   <MediaControls
+                    locale={locale}
                     isPlaying={media.isPlaying}
                     canPlayPause={media.canPlayPause}
                     canNext={media.canNext}

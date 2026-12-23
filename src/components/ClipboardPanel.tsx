@@ -9,9 +9,11 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { ClipboardEntry } from "../types/media";
+import { TRANSLATIONS } from "../i18n";
+import { AppLocale, ClipboardEntry } from "../types/media";
 
 interface ClipboardPanelProps {
+  locale: AppLocale;
   items: ClipboardEntry[];
   onCopy: (id: number, text: string) => Promise<void> | void;
   onDelete: (id: number) => void;
@@ -39,26 +41,28 @@ function detectKind(raw: string): SnippetKind {
   return "text";
 }
 
-function formatShortTime(ms: number): string {
+function formatShortTime(ms: number, locale: AppLocale, nowLabel: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (diffSec < 45) return "ora";
+  if (diffSec < 45) return nowLabel;
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `${mins}m`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h`;
-  return new Date(ms).toLocaleTimeString("it-IT", {
+  return new Date(ms).toLocaleTimeString(locale === "en" ? "en-US" : "it-IT", {
     hour: "2-digit",
     minute: "2-digit",
   });
 }
 
 export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
+  locale,
   items,
   onCopy,
   onDelete,
   onClear,
   onClose,
 }) => {
+  const t = TRANSLATIONS[locale].clipboard;
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -97,7 +101,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filtra appunti..."
+              placeholder={t.searchPlaceholder}
               className="cb-search-input"
               autoFocus
             />
@@ -108,7 +112,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                 setQuery("");
                 setSearchOpen(false);
               }}
-              title="Chiudi ricerca"
+              title={t.closeSearchTitle}
             >
               <X size={12} />
             </button>
@@ -116,7 +120,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
         ) : (
           <>
             <div className="cb-heading">
-              <span className="cb-title">Appunti</span>
+              <span className="cb-title">{t.title}</span>
               {items.length > 0 && (
                 <span className="cb-pill-count">{items.length}</span>
               )}
@@ -129,7 +133,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                     type="button"
                     className="cb-icon-btn"
                     onClick={() => setSearchOpen(true)}
-                    title="Cerca negli appunti"
+                    title={t.searchTitle}
                   >
                     <Search size={12} />
                   </button>
@@ -137,7 +141,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                     type="button"
                     className="cb-icon-btn cb-danger-btn"
                     onClick={onClear}
-                    title="Svuota cronologia"
+                    title={t.clearTitle}
                   >
                     <Trash2 size={12} />
                   </button>
@@ -147,7 +151,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                 type="button"
                 className="cb-icon-btn"
                 onClick={onClose}
-                title="Chiudi (Esc)"
+                title={t.closeTitle}
               >
                 <X size={13} />
               </button>
@@ -160,9 +164,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
       <div className="cb-list">
         {filtered.length === 0 ? (
           <div className="cb-empty">
-            {items.length === 0
-              ? "Copia qualsiasi testo o comando con Ctrl+C"
-              : "Nessun appunto trovato"}
+            {items.length === 0 ? t.empty : t.noResults}
           </div>
         ) : (
           filtered.map((item) => {
@@ -181,7 +183,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                     handleSelect(item);
                   }
                 }}
-                title="Clicca per copiare di nuovo"
+                title={t.clickToCopy}
               >
                 <span className={`cb-kind-ico kind-${kind}`}>
                   {isCopied ? (
@@ -203,11 +205,11 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
 
                 <div className="cb-row-right">
                   {isCopied ? (
-                    <span className="cb-copied-tag">Copiato</span>
+                    <span className="cb-copied-tag">{t.copied}</span>
                   ) : (
                     <>
                       <span className="cb-time">
-                        {formatShortTime(item.copiedAtMs)}
+                        {formatShortTime(item.copiedAtMs, locale, t.now)}
                       </span>
                       <span className="cb-copy-hint" aria-hidden="true">
                         <Copy size={11} />
@@ -219,7 +221,7 @@ export const ClipboardPanel: React.FC<ClipboardPanelProps> = ({
                           e.stopPropagation();
                           onDelete(item.id);
                         }}
-                        title="Elimina"
+                        title={t.deleteTitle}
                       >
                         <X size={11} />
                       </button>

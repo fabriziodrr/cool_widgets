@@ -49,6 +49,7 @@ export interface ClipboardEntry {
 
 export type PillTheme = "glass" | "solid";
 export type PillPosition = "left" | "center" | "right";
+export type AppLocale = "it" | "en";
 
 export type IslandMode =
   | "idle"
