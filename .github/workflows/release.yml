@@ -49,12 +49,12 @@ jobs:
             - **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
 
             ### Highlights
-            - Minimal frosted **Glass** & matte **Solid** themes, draggable **Left / Center / Right** snap positioning, and **IT / EN** localization
+            - **Real WebGL2 Liquid Glass** (powered by `bilalgursen/liquid-glass`) with live Windows desktop refraction, full real-time optical tuning in Settings (presets, tint, blur, edge refraction reach, dispersion, thin rim, lighting, border & shadow), plus matte **Solid** theme
+            - **7 Clock Styles** (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), **7 UI Text Fonts** with sticky live preview in Settings, **6 color palettes**, and coordinated **Pomodoro / Focus Timer**
+            - **RustyFiles Integration**: reveal/open folders directly in RustyFiles (`/select`), Explorer & RustyFiles-compatible clipboard (`CF_HDROP` + `Preferred DropEffect`), native OLE drag-out from File Shelf, and `rustyfiles.DesktopCover` fullscreen compatibility
             - **Spotify + Side-by-Side Clock** (native GSMTC) with live **WASAPI audio visualizer**
-            - **Animated Clock** (`Pixel`, `Clean`, `Mono` styles · `24h` / `12h AM-PM` · 6 color palettes) & coordinated **Pomodoro / Focus Timer**
             - **Windows App Notifications** with real Shell app icons, fluid zoom, click-to-open-app, configurable duration (`2s–12s`), and duplicate Windows banner suppressor
-            - **Dual Drop Zone**: drag files left for **Google Quick Share (Android)** or right for the **File Shelf** (`CF_HDROP` 1-click copy for `Ctrl+V`)
-            - **Clipboard History (`Alt + V`)**, **Dev Ports Monitor (`localhost`)**, **Volume OSD**, **Mic/Cam Privacy Dots**, and **Start with Windows**
+            - **Dual Drop Zone** (**Google Quick Share** Android / **File Shelf**), **Clipboard History (`Alt + V`)**, **Dev Ports Monitor (`localhost`)**, **Volume OSD**, **Mic/Cam Privacy Dots**, and **Start with Windows**
           releaseDraft: false
           prerelease: false
 

@@ -119,8 +119,8 @@ cool_widgets/
 
 Grab the latest pre-built Windows installer or standalone portable `.exe` from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
 
-- **`Cool Widgets_0.2.1_x64-setup.exe`** — Recommended Windows installer (NSIS)
-- **`Cool Widgets_0.2.1_x64_en-US.msi`** — Windows MSI package
+- **`Cool Widgets_0.2.2_x64-setup.exe`** — Recommended Windows installer (NSIS)
+- **`Cool Widgets_0.2.2_x64_en-US.msi`** — Windows MSI package
 - **`cool-widgets-portable-x64.exe`** — Zero-install standalone executable
 
 ---
