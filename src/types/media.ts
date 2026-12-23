@@ -33,7 +33,7 @@ export interface AppNotification {
 
 export interface QuickShareDragPayload {
   state: "enter" | "leave" | "sending" | "sent" | "parked" | "error";
-  target?: "quickshare" | "shelf";
+  target?: "quickshare" | "nearby" | "shelf";
   count: number;
   names: string[];
   message?: string | null;

@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Disc3,
   Download,
+  Laptop,
   MoveHorizontal,
   Music2,
   Settings,
@@ -74,7 +75,7 @@ const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: nu
   announce: { width: 414, height: 50, radius: 25 },
   expanded: { width: 398, height: 172, radius: 28 },
   notification: { width: 416, height: 84, radius: 26 },
-  quickshare: { width: 410, height: 92, radius: 26 },
+  quickshare: { width: 424, height: 92, radius: 26 },
   settings: { width: 404, height: 432, radius: 24 },
   clipboard: { width: 396, height: 256, radius: 24 },
   shelf: { width: 396, height: 256, radius: 24 },
@@ -1150,20 +1151,20 @@ export const DynamicIsland: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* 1. DUAL DROP ZONE (QUICK SHARE | FILE SHELF) */}
+              {/* 1. TRIPLE DROP ZONE (QUICK SHARE | NEARBY PC | FILE SHELF) */}
               {mode === "quickshare" && quickShare && (
                 quickShare.state === "enter" ? (
                   <motion.div
                     key="drop-dual"
-                    className="view-dual-drop"
+                    className="view-dual-drop is-triple"
                     initial={{ opacity: 0, scale: 0.96 }}
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.16 }}
                   >
                     <div
-                      className={`drop-half ${quickShare.target !== "shelf" ? "is-active" : ""}`}
+                      className={`drop-half ${quickShare.target === "quickshare" || !quickShare.target ? "is-active" : ""}`}
                     >
-                      <UploadCloud size={17} />
+                      <UploadCloud size={15} />
                       <div className="drop-half-text">
                         <span className="drop-half-title">
                           {t.quickshare.zoneQuickShareTitle}
@@ -1175,9 +1176,23 @@ export const DynamicIsland: React.FC = () => {
                     </div>
 
                     <div
+                      className={`drop-half ${quickShare.target === "nearby" ? "is-active" : ""}`}
+                    >
+                      <Laptop size={15} />
+                      <div className="drop-half-text">
+                        <span className="drop-half-title">
+                          {t.quickshare.zoneNearbyTitle}
+                        </span>
+                        <span className="drop-half-sub">
+                          {t.quickshare.zoneNearbySub}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
                       className={`drop-half ${quickShare.target === "shelf" ? "is-active" : ""}`}
                     >
-                      <Archive size={17} />
+                      <Archive size={15} />
                       <div className="drop-half-text">
                         <span className="drop-half-title">
                           {t.quickshare.zoneShelfTitle}
@@ -1199,6 +1214,8 @@ export const DynamicIsland: React.FC = () => {
                     <div className="qs-icon-badge">
                       {quickShare.state === "sent" || quickShare.state === "parked" ? (
                         <CheckCircle2 size={20} color="#34d399" />
+                      ) : quickShare.target === "nearby" ? (
+                        <Laptop size={19} color="#60a5fa" />
                       ) : (
                         <Share2 size={19} color="#60a5fa" />
                       )}
@@ -1206,7 +1223,10 @@ export const DynamicIsland: React.FC = () => {
 
                     <div className="qs-body">
                       <div className="qs-title">
-                        {quickShare.state === "sending" && t.quickshare.opening}
+                        {quickShare.state === "sending" &&
+                          (quickShare.target === "nearby"
+                            ? t.quickshare.nearbyOpening
+                            : t.quickshare.opening)}
                         {quickShare.state === "sent" &&
                           (quickShare.message || t.quickshare.sentFallback)}
                         {quickShare.state === "parked" &&
@@ -1217,7 +1237,10 @@ export const DynamicIsland: React.FC = () => {
                       <div className="qs-sub">
                         {quickShare.state === "sending" &&
                           (quickShare.names[0] || t.quickshare.preparing)}
-                        {quickShare.state === "sent" && t.quickshare.selectPhone}
+                        {quickShare.state === "sent" &&
+                          (quickShare.target === "nearby"
+                            ? t.quickshare.nearbySelectPc
+                            : t.quickshare.selectPhone)}
                         {quickShare.state === "parked" && t.quickshare.parkedSub}
                         {quickShare.state === "error" &&
                           (quickShare.message || t.quickshare.installHint)}
@@ -1265,6 +1288,12 @@ export const DynamicIsland: React.FC = () => {
                     }}
                     onSendQuickShare={(id) => {
                       invoke("shelf_send_quickshare", { id }).catch(() => {});
+                    }}
+                    onShareNearby={(id) => {
+                      invoke("shelf_share_nearby", { id }).catch(() => {});
+                    }}
+                    onShareAllNearby={() => {
+                      invoke("shelf_share_all_nearby").catch(() => {});
                     }}
                     onRevealFile={(id) => {
                       invoke("shelf_reveal_file", { id }).catch(() => {});

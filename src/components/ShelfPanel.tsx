@@ -10,6 +10,7 @@ import {
   Folder,
   FolderOpen,
   Image,
+  Laptop,
   Music,
   Share2,
   Trash2,
@@ -25,6 +26,8 @@ interface ShelfPanelProps {
   onCopyAll: () => Promise<void> | void;
   onStartDrag: (id: number) => void;
   onSendQuickShare: (id: number) => void;
+  onShareNearby: (id: number) => void;
+  onShareAllNearby: () => void;
   onRevealFile: (id: number) => void;
   onRemove: (id: number) => void;
   onClear: () => void;
@@ -73,6 +76,8 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
   onCopyAll,
   onStartDrag,
   onSendQuickShare,
+  onShareNearby,
+  onShareAllNearby,
   onRevealFile,
   onRemove,
   onClear,
@@ -154,18 +159,28 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
 
         <div className="cb-actions">
           {items.length > 1 && (
-            <button
-              type="button"
-              className="cb-icon-btn"
-              onClick={handleCopyAll}
-              title={t.copyAllTitle}
-            >
-              {copiedId === "all" ? (
-                <Check size={12} color="#6ee7b7" />
-              ) : (
-                <Copy size={12} />
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                className="cb-icon-btn"
+                onClick={onShareAllNearby}
+                title={t.shareAllNearbyTitle}
+              >
+                <Laptop size={12} />
+              </button>
+              <button
+                type="button"
+                className="cb-icon-btn"
+                onClick={handleCopyAll}
+                title={t.copyAllTitle}
+              >
+                {copiedId === "all" ? (
+                  <Check size={12} color="#6ee7b7" />
+                ) : (
+                  <Copy size={12} />
+                )}
+              </button>
+            </>
           )}
           {items.length > 0 && (
             <button
@@ -235,6 +250,17 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
                       <span className="cb-time">
                         {item.isDir ? t.folderLabel : formatSize(item.sizeBytes)}
                       </span>
+                      <button
+                        type="button"
+                        className="cb-row-action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onShareNearby(item.id);
+                        }}
+                        title={t.sendNearbyTitle}
+                      >
+                        <Laptop size={11} />
+                      </button>
                       <button
                         type="button"
                         className="cb-row-action"

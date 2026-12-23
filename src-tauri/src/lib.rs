@@ -4,6 +4,7 @@ mod clipboard;
 mod devports;
 mod hardware;
 mod media;
+mod nearby;
 mod notifications;
 mod quickshare;
 mod shelf;
@@ -29,7 +30,7 @@ use window::{HitBox, IslandPosition, WindowOverlayState};
 #[serde(rename_all = "camelCase")]
 struct FileDropPayload {
     state: String,
-    target: String, // "quickshare" | "shelf"
+    target: String, // "quickshare" | "nearby" | "shelf"
     count: usize,
     names: Vec<String>,
     message: Option<String>,
@@ -276,6 +277,36 @@ fn shelf_send_quickshare(state: State<'_, Arc<FileShelfState>>, id: u64) -> bool
 }
 
 #[tauri::command]
+fn shelf_share_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
+    if let Some(p) = state.get_path(id) {
+        let handle = app.clone();
+        std::thread::spawn(move || {
+            let _ = nearby::share_files_native(&handle, &[p]);
+        });
+        return true;
+    }
+    false
+}
+
+#[tauri::command]
+fn shelf_share_all_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>) -> bool {
+    let paths: Vec<std::path::PathBuf> = state
+        .get_items()
+        .into_iter()
+        .map(|i| std::path::PathBuf::from(i.path))
+        .filter(|p| p.exists())
+        .collect();
+    if paths.is_empty() {
+        return false;
+    }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = nearby::share_files_native(&handle, &paths);
+    });
+    true
+}
+
+#[tauri::command]
 fn shelf_remove_item(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) {
     state.remove_item(&app, id);
 }
@@ -354,15 +385,17 @@ fn resolve_drop_target(
 ) -> &'static str {
     let scale = win.scale_factor().unwrap_or(1.0);
     let local_x = phys_x / scale;
-    let midpoint = match pos {
-        IslandPosition::Left => 212.0,
-        IslandPosition::Center => 230.0,
-        IslandPosition::Right => 248.0,
+    let (left_cut, right_cut) = match pos {
+        IslandPosition::Left => (149.0, 290.0),
+        IslandPosition::Center => (159.0, 300.0),
+        IslandPosition::Right => (169.0, 310.0),
     };
-    if local_x >= midpoint {
-        "shelf"
-    } else {
+    if local_x < left_cut {
         "quickshare"
+    } else if local_x < right_cut {
+        "nearby"
+    } else {
+        "shelf"
     }
 }
 
@@ -490,6 +523,37 @@ pub fn run() {
                                             installed: true,
                                         },
                                     );
+                                } else if target == "nearby" {
+                                    let _ = emit_handle.emit(
+                                        "quickshare-drag",
+                                        FileDropPayload {
+                                            state: "sending".into(),
+                                            target: "nearby".into(),
+                                            count,
+                                            names: names.clone(),
+                                            message: Some("Apertura Condivisione...".into()),
+                                            installed: true,
+                                        },
+                                    );
+
+                                    std::thread::spawn(move || {
+                                        let res = nearby::share_files_native(&emit_handle, &dropped);
+                                        let _ = emit_handle.emit(
+                                            "quickshare-drag",
+                                            FileDropPayload {
+                                                state: if res.ok {
+                                                    "sent".into()
+                                                } else {
+                                                    "error".into()
+                                                },
+                                                target: "nearby".into(),
+                                                count: res.file_count,
+                                                names,
+                                                message: Some(res.message),
+                                                installed: true,
+                                            },
+                                        );
+                                    });
                                 } else {
                                     let _ = emit_handle.emit(
                                         "quickshare-drag",
@@ -790,6 +854,8 @@ pub fn run() {
             shelf_open_file,
             shelf_reveal_file,
             shelf_send_quickshare,
+            shelf_share_nearby,
+            shelf_share_all_nearby,
             shelf_remove_item,
             shelf_clear,
             shelf_start_drag,

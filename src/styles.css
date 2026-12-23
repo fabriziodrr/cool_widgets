@@ -897,6 +897,31 @@ textarea {
   padding: 8px;
 }
 
+.view-dual-drop.is-triple {
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 8px 9px;
+}
+
+.view-dual-drop.is-triple .drop-half {
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  text-align: center;
+}
+
+.view-dual-drop.is-triple .drop-half-text {
+  align-items: center;
+}
+
+.view-dual-drop.is-triple .drop-half-title {
+  font-size: 11px;
+}
+
+.view-dual-drop.is-triple .drop-half-sub {
+  font-size: 9.5px;
+}
+
 .drop-half {
   display: flex;
   align-items: center;

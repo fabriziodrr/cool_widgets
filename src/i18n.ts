@@ -155,8 +155,12 @@ export interface Translations {
     downloadTitle: string;
     zoneQuickShareTitle: string;
     zoneQuickShareSub: string;
+    zoneNearbyTitle: string;
+    zoneNearbySub: string;
     zoneShelfTitle: string;
     zoneShelfSub: string;
+    nearbyOpening: string;
+    nearbySelectPc: string;
     parkedTitle: (n: number) => string;
     parkedSub: string;
   };
@@ -170,6 +174,8 @@ export interface Translations {
     clickToCopy: string;
     copied: string;
     sendAndroidTitle: string;
+    sendNearbyTitle: string;
+    shareAllNearbyTitle: string;
     revealTitle: string;
     removeTitle: string;
     folderLabel: string;
@@ -346,10 +352,14 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       installHint: "Installa Google Quick Share",
       download: "Scarica",
       downloadTitle: "Scarica Google Quick Share per Windows",
-      zoneQuickShareTitle: "Quick Share",
-      zoneQuickShareSub: "Invia ad Android",
+      zoneQuickShareTitle: "Android",
+      zoneQuickShareSub: "Quick Share",
+      zoneNearbyTitle: "PC Vicini",
+      zoneNearbySub: "Nearby Share",
       zoneShelfTitle: "Scaffale",
-      zoneShelfSub: "Parcheggia qui",
+      zoneShelfSub: "Parcheggia",
+      nearbyOpening: "Apertura Condivisione Windows...",
+      nearbySelectPc: "Seleziona un PC vicino nella finestra Condividi",
       parkedTitle: (n) =>
         n === 1 ? "File parcheggiato nello scaffale" : `${n} file parcheggiati nello scaffale`,
       parkedSub: "Clicca per copiare (Ctrl+V) o trascina in RustyFiles / app",
@@ -364,6 +374,8 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       clickToCopy: "Clicca per copiare (Ctrl+V) o trascina verso RustyFiles / altre app",
       copied: "Copiato",
       sendAndroidTitle: "Invia ad Android con Quick Share",
+      sendNearbyTitle: "Condividi con PC Windows (Nearby Share)",
+      shareAllNearbyTitle: "Condividi tutti i file con PC vicini",
       revealTitle: "Mostra nella cartella (RustyFiles / Esplora)",
       removeTitle: "Rimuovi dallo scaffale",
       folderLabel: "Cartella",
@@ -539,10 +551,14 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       installHint: "Install Google Quick Share",
       download: "Download",
       downloadTitle: "Download Google Quick Share for Windows",
-      zoneQuickShareTitle: "Quick Share",
-      zoneQuickShareSub: "Send to Android",
-      zoneShelfTitle: "File Shelf",
-      zoneShelfSub: "Park files here",
+      zoneQuickShareTitle: "Android",
+      zoneQuickShareSub: "Quick Share",
+      zoneNearbyTitle: "Nearby PC",
+      zoneNearbySub: "Windows Share",
+      zoneShelfTitle: "Shelf",
+      zoneShelfSub: "Park files",
+      nearbyOpening: "Opening Windows Share...",
+      nearbySelectPc: "Choose a nearby PC in the Share window",
       parkedTitle: (n) =>
         n === 1 ? "File parked on Shelf" : `${n} files parked on Shelf`,
       parkedSub: "Click to copy (Ctrl+V) or drag into RustyFiles / apps",
@@ -557,6 +573,8 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       clickToCopy: "Click to copy (Ctrl+V) or drag directly into RustyFiles / apps",
       copied: "Copied",
       sendAndroidTitle: "Send to Android via Quick Share",
+      sendNearbyTitle: "Share to nearby Windows PC (Nearby Share)",
+      shareAllNearbyTitle: "Share all files to nearby PC",
       revealTitle: "Show in folder (RustyFiles / Explorer)",
       removeTitle: "Remove from shelf",
       folderLabel: "Folder",
