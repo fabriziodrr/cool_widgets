@@ -234,6 +234,30 @@ pub fn begin_interactive_pill_drag(
 }
 
 #[cfg(windows)]
+fn set_win32_click_through(hwnd: windows::Win32::Foundation::HWND, ignore: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongPtrW, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_APPWINDOW, WS_EX_LAYERED,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    };
+
+    unsafe {
+        let cur = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let mut next = (cur & !(WS_EX_APPWINDOW.0 as isize))
+            | (WS_EX_TOOLWINDOW.0 as isize)
+            | (WS_EX_TOPMOST.0 as isize)
+            | (WS_EX_LAYERED.0 as isize);
+        if ignore {
+            next |= WS_EX_TRANSPARENT.0 as isize;
+        } else {
+            next &= !(WS_EX_TRANSPARENT.0 as isize);
+        }
+        if next != cur {
+            let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, next);
+        }
+    }
+}
+
+#[cfg(windows)]
 fn remove_from_windows_taskbar(hwnd: windows::Win32::Foundation::HWND) {
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
@@ -255,28 +279,20 @@ fn remove_from_windows_taskbar(hwnd: windows::Win32::Foundation::HWND) {
 pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
     use windows::Win32::Foundation::HWND;
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST,
-        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, WS_EX_APPWINDOW,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
     };
 
-    // Keep WebView2 controller visible (never call raw SW_HIDE without window.show(),
-    // otherwise wry leaves ICoreWebView2Controller::IsVisible = FALSE).
+    // Keep WebView2 controller visible (`visible: true` in tauri.conf.json).
+    // Do NOT call tao's `set_skip_taskbar` / `set_ignore_cursor_events` on Windows,
+    // because tao's cached WindowFlags overwrites GWL_EXSTYLE and re-adds WS_EX_APPWINDOW.
     let _ = window.show();
-    let _ = window.set_skip_taskbar(true);
 
     if let Ok(raw_hwnd) = window.hwnd() {
         let hwnd = HWND(raw_hwnd.0 as isize as *mut core::ffi::c_void);
         let hwnd_raw = raw_hwnd.0 as isize;
+        set_win32_click_through(hwnd, true);
+        remove_from_windows_taskbar(hwnd);
         unsafe {
-            let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-            let new_style = (ex_style & !(WS_EX_APPWINDOW.0 as isize))
-                | (WS_EX_TOOLWINDOW.0 as isize)
-                | (WS_EX_TOPMOST.0 as isize);
-            let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
-
-            remove_from_windows_taskbar(hwnd);
-
             let _ = SetWindowPos(
                 hwnd,
                 HWND_TOPMOST,
@@ -288,31 +304,12 @@ pub fn apply_windows_overlay_styles(window: &WebviewWindow) {
             );
         }
 
-        // Re-assert taskbar removal once WebView2 finishes mounting (prevents late taskbar re-registration)
-        let win_clone = window.clone();
+        // Re-assert taskbar tab deletion once WebView2 finishes mounting
         std::thread::spawn(move || {
-            for delay_ms in [350u64, 1200] {
+            for delay_ms in [250u64, 900, 2000] {
                 std::thread::sleep(Duration::from_millis(delay_ms));
-                let _ = win_clone.set_skip_taskbar(true);
                 let hwnd = HWND(hwnd_raw as *mut core::ffi::c_void);
-                unsafe {
-                    let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-                    let wanted = (ex & !(WS_EX_APPWINDOW.0 as isize))
-                        | (WS_EX_TOOLWINDOW.0 as isize)
-                        | (WS_EX_TOPMOST.0 as isize);
-                    if ex != wanted {
-                        let _ = SetWindowLongPtrW(hwnd, GWL_EXSTYLE, wanted);
-                        let _ = SetWindowPos(
-                            hwnd,
-                            HWND_TOPMOST,
-                            0,
-                            0,
-                            0,
-                            0,
-                            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                        );
-                    }
-                }
+                set_win32_click_through(hwnd, true);
                 remove_from_windows_taskbar(hwnd);
             }
         });
@@ -395,7 +392,7 @@ fn is_fullscreen_active(own_hwnd_raw: isize) -> bool {
 
 #[cfg(windows)]
 pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
-    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Foundation::{HWND, POINT};
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON,
     };
@@ -409,7 +406,9 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
             let mut tick: u32 = 0;
 
             if let Some(win) = app.get_webview_window("island") {
-                let _ = win.set_ignore_cursor_events(true);
+                if let Ok(raw) = win.hwnd() {
+                    set_win32_click_through(HWND(raw.0 as isize as *mut core::ffi::c_void), true);
+                }
                 ignoring_cursor = true;
             }
 
@@ -422,6 +421,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                 };
 
                 let own_hwnd = win.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+                let hwnd = HWND(own_hwnd as *mut core::ffi::c_void);
 
                 // Every ~400ms check fullscreen status
                 if tick % 20 == 0 {
@@ -436,7 +436,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                 // If hidden by user or fullscreen, always pass clicks through
                 if last_fullscreen || state.user_hidden.load(Ordering::Relaxed) {
                     if !ignoring_cursor {
-                        let _ = win.set_ignore_cursor_events(true);
+                        set_win32_click_through(hwnd, true);
                         ignoring_cursor = true;
                     }
                     continue;
@@ -446,7 +446,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                 // straight through our overlay so RustyFiles / Desktop / apps behind receive the drop.
                 if state.is_dragging_out.load(Ordering::Relaxed) {
                     if !ignoring_cursor {
-                        let _ = win.set_ignore_cursor_events(true);
+                        set_win32_click_through(hwnd, true);
                         ignoring_cursor = true;
                     }
                     continue;
@@ -457,7 +457,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                     || state.is_dragging_pill.load(Ordering::Relaxed)
                 {
                     if ignoring_cursor {
-                        let _ = win.set_ignore_cursor_events(false);
+                        set_win32_click_through(hwnd, false);
                         ignoring_cursor = false;
                     }
                     continue;
@@ -503,7 +503,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
 
                 let should_ignore = !inside;
                 if should_ignore != ignoring_cursor {
-                    let _ = win.set_ignore_cursor_events(should_ignore);
+                    set_win32_click_through(hwnd, should_ignore);
                     ignoring_cursor = should_ignore;
                     if should_ignore {
                         let _ = app.emit("cursor-left-pill", ());
@@ -560,7 +560,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                     && local_y <= (hb.y + hb.height + pad);
                 let should_ignore = !inside;
                 if should_ignore != ignoring_cursor {
-                    let _ = win.set_ignore_cursor_events(should_ignore);
+                    set_win32_click_through(hwnd, should_ignore);
                     ignoring_cursor = should_ignore;
                     if should_ignore {
                         let _ = app.emit("cursor-left-pill", ());
