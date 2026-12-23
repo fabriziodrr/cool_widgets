@@ -121,9 +121,12 @@ export const DynamicIsland: React.FC = () => {
   const [now, setNow] = useState(() => new Date());
   const [elapsedSecs, setElapsedSecs] = useState(0);
 
-  // Notifications queue
-  const [activeNotif, setActiveNotif] = useState<AppNotification | null>(null);
-  const notifQueueRef = useRef<AppNotification[]>([]);
+  // Notifications queue (tracked with refs to avoid StrictMode double-enqueue)
+  const [activeNotif, setActiveNotif] = useState<(AppNotification & { seq: number }) | null>(null);
+  const activeNotifRef = useRef<(AppNotification & { seq: number }) | null>(null);
+  const notifQueueRef = useRef<(AppNotification & { seq: number })[]>([]);
+  const seenNotifIdsRef = useRef<Set<number>>(new Set());
+  const notifSeqRef = useRef(0);
   const notifTimerRef = useRef<number | null>(null);
 
   // Quick Share Drag & Drop state
@@ -229,14 +232,35 @@ export const DynamicIsland: React.FC = () => {
     [settingsOpen]
   );
 
-  // Dismiss current notification and pop next queued one if any
+  // Dismiss current notification and return to next queued one or initial pill
   const dismissNotification = useCallback(() => {
     if (notifTimerRef.current) {
       window.clearTimeout(notifTimerRef.current);
       notifTimerRef.current = null;
     }
     const next = notifQueueRef.current.shift() ?? null;
+    activeNotifRef.current = next;
     setActiveNotif(next);
+  }, []);
+
+  // Enqueue a deduplicated notification safely outside React state updaters
+  const enqueueNotification = useCallback((notif: AppNotification) => {
+    if (seenNotifIdsRef.current.has(notif.id)) return;
+    seenNotifIdsRef.current.add(notif.id);
+    if (seenNotifIdsRef.current.size > 40) {
+      const first = seenNotifIdsRef.current.values().next().value;
+      if (first !== undefined) seenNotifIdsRef.current.delete(first);
+    }
+
+    const item = { ...notif, seq: ++notifSeqRef.current };
+    setShimmerKey((k) => k + 1);
+
+    if (!activeNotifRef.current) {
+      activeNotifRef.current = item;
+      setActiveNotif(item);
+    } else if (notifQueueRef.current.length < 4) {
+      notifQueueRef.current.push(item);
+    }
   }, []);
 
   // Always auto-dismiss notifications after configured duration
@@ -256,7 +280,7 @@ export const DynamicIsland: React.FC = () => {
         notifTimerRef.current = null;
       }
     };
-  }, [activeNotif, notifDurationSecs, dismissNotification]);
+  }, [activeNotif?.seq, notifDurationSecs, dismissNotification]);
 
   const triggerAnnouncement = useCallback(() => {
     setAnnouncing(true);
@@ -269,20 +293,25 @@ export const DynamicIsland: React.FC = () => {
     }, 3000);
   }, []);
 
-  // Subscribe to Rust backend events
+  // Subscribe to Rust backend events (with StrictMode-safe async cleanup)
   useEffect(() => {
-    let unlistenMedia: (() => void) | undefined;
-    let unlistenAudio: (() => void) | undefined;
-    let unlistenFs: (() => void) | undefined;
-    let unlistenHidden: (() => void) | undefined;
-    let unlistenTheme: (() => void) | undefined;
-    let unlistenNotif: (() => void) | undefined;
-    let unlistenQuickShare: (() => void) | undefined;
-    let unlistenCursorLeft: (() => void) | undefined;
-    let unlistenPosition: (() => void) | undefined;
-    let unlistenDragPreview: (() => void) | undefined;
-    let unlistenOpenSettings: (() => void) | undefined;
-    let unlistenAutoHide: (() => void) | undefined;
+    let disposed = false;
+    const unlisteners: Array<() => void> = [];
+
+    const register = <T,>(
+      event: string,
+      handler: (payload: T) => void
+    ) => {
+      listen<T>(event, (e) => {
+        if (!disposed) handler(e.payload);
+      }).then((unlisten) => {
+        if (disposed) {
+          unlisten();
+        } else {
+          unlisteners.push(unlisten);
+        }
+      });
+    };
 
     const handleState = (next: MediaState) => {
       setMedia(next);
@@ -303,40 +332,20 @@ export const DynamicIsland: React.FC = () => {
     };
 
     invoke<MediaState>("get_media_state")
-      .then(handleState)
+      .then((st) => {
+        if (!disposed) handleState(st);
+      })
       .catch(() => {});
 
-    listen<MediaState>("media-state", (e) => handleState(e.payload)).then(
-      (fn) => (unlistenMedia = fn)
-    );
-    listen<number[]>("audio-levels", (e) => setLevels(e.payload)).then(
-      (fn) => (unlistenAudio = fn)
-    );
-    listen<boolean>("fullscreen-changed", (e) => setFullscreenHidden(e.payload)).then(
-      (fn) => (unlistenFs = fn)
-    );
-    listen<boolean>("user-hidden-changed", (e) => setUserHidden(e.payload)).then(
-      (fn) => (unlistenHidden = fn)
-    );
-    listen<string>("theme-changed", (e) => {
-      const next: PillTheme = e.payload === "solid" ? "solid" : "glass";
-      applyTheme(next, false);
-    }).then((fn) => (unlistenTheme = fn));
-
-    listen<AppNotification>("app-notification", (e) => {
-      const notif = e.payload;
-      setShimmerKey((k) => k + 1);
-      setActiveNotif((curr) => {
-        if (!curr) return notif;
-        if (notifQueueRef.current.length < 4) {
-          notifQueueRef.current.push(notif);
-        }
-        return curr;
-      });
-    }).then((fn) => (unlistenNotif = fn));
-
-    listen<QuickShareDragPayload>("quickshare-drag", (e) => {
-      const payload = e.payload;
+    register<MediaState>("media-state", handleState);
+    register<number[]>("audio-levels", (lvls) => setLevels(lvls));
+    register<boolean>("fullscreen-changed", (fs) => setFullscreenHidden(fs));
+    register<boolean>("user-hidden-changed", (h) => setUserHidden(h));
+    register<string>("theme-changed", (t) => {
+      applyTheme(t === "solid" ? "solid" : "glass", false);
+    });
+    register<AppNotification>("app-notification", enqueueNotification);
+    register<QuickShareDragPayload>("quickshare-drag", (payload) => {
       if (quickShareTimerRef.current) {
         window.clearTimeout(quickShareTimerRef.current);
         quickShareTimerRef.current = null;
@@ -357,58 +366,48 @@ export const DynamicIsland: React.FC = () => {
           setQuickShare(null);
         }, 5500);
       }
-    }).then((fn) => (unlistenQuickShare = fn));
-
-    listen("cursor-left-pill", () => {
+    });
+    register<void>("cursor-left-pill", () => {
       if (leaveTimerRef.current) {
         window.clearTimeout(leaveTimerRef.current);
         leaveTimerRef.current = null;
       }
       setHovered(false);
-    }).then((fn) => (unlistenCursorLeft = fn));
-
-    listen<string>("position-changed", (e) => {
+    });
+    register<string>("position-changed", (p) => {
       const next: PillPosition =
-        e.payload === "left" || e.payload === "right" ? e.payload : "center";
+        p === "left" || p === "right" ? p : "center";
       applyPosition(next, false, false);
-    }).then((fn) => (unlistenPosition = fn));
-
-    listen<string | null>("pill-drag-preview", (e) => {
-      const val = e.payload;
+    });
+    register<string | null>("pill-drag-preview", (val) => {
       if (val === "left" || val === "center" || val === "right") {
         setDragPreviewZone(val);
       } else {
         setDragPreviewZone(null);
       }
-    }).then((fn) => (unlistenDragPreview = fn));
-
-    listen("open-settings", () => {
+    });
+    register<void>("open-settings", () => {
       setSettingsOpen(true);
-    }).then((fn) => (unlistenOpenSettings = fn));
-
-    listen<boolean>("autohide-changed", (e) => {
-      applyAutoHide(e.payload, false);
-    }).then((fn) => (unlistenAutoHide = fn));
+    });
+    register<boolean>("autohide-changed", (enabled) => {
+      applyAutoHide(enabled, false);
+    });
 
     return () => {
-      unlistenMedia?.();
-      unlistenAudio?.();
-      unlistenFs?.();
-      unlistenHidden?.();
-      unlistenTheme?.();
-      unlistenNotif?.();
-      unlistenQuickShare?.();
-      unlistenCursorLeft?.();
-      unlistenPosition?.();
-      unlistenDragPreview?.();
-      unlistenOpenSettings?.();
-      unlistenAutoHide?.();
+      disposed = true;
+      for (const fn of unlisteners) fn();
       if (announceTimerRef.current) window.clearTimeout(announceTimerRef.current);
       if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
       if (notifTimerRef.current) window.clearTimeout(notifTimerRef.current);
       if (quickShareTimerRef.current) window.clearTimeout(quickShareTimerRef.current);
     };
-  }, [triggerAnnouncement, applyTheme, applyPosition, applyAutoHide]);
+  }, [
+    triggerAnnouncement,
+    applyTheme,
+    applyPosition,
+    applyAutoHide,
+    enqueueNotification,
+  ]);
 
   // Live clock tick
   useEffect(() => {
@@ -589,7 +588,7 @@ export const DynamicIsland: React.FC = () => {
               </span>
             </div>
           ) : (
-            <AnimatePresence mode="wait" initial={false}>
+            <>
               {/* 1. QUICK SHARE DRAG & DROP VIEW */}
               {mode === "quickshare" && quickShare && (
                 <motion.div
@@ -674,6 +673,7 @@ export const DynamicIsland: React.FC = () => {
                     onAutoHideChange={(v) => applyAutoHide(v, true)}
                     onTestNotification={() => {
                       setSettingsOpen(false);
+                      setHovered(false);
                       invoke("trigger_test_notification").catch(() => {});
                     }}
                     onClose={() => setSettingsOpen(false)}
@@ -684,12 +684,11 @@ export const DynamicIsland: React.FC = () => {
               {/* 3. WINDOWS APP NOTIFICATION VIEW */}
               {mode === "notification" && activeNotif && (
                 <motion.div
-                  key={`notif-${activeNotif.id}`}
+                  key={`notif-${activeNotif.seq}`}
                   className="view-notification"
-                  initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                  initial={{ opacity: 0, y: -5, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
-                  exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                  transition={{ duration: 0.2 }}
+                  transition={{ duration: 0.18 }}
                 >
                   {activeNotif.contactImageDataUrl ? (
                     <div className="notif-avatar notif-avatar-native">
@@ -752,7 +751,7 @@ export const DynamicIsland: React.FC = () => {
                   </div>
 
                   <motion.div
-                    key={`notif-bar-${activeNotif.id}-${notifDurationSecs}`}
+                    key={`notif-bar-${activeNotif.seq}-${notifDurationSecs}`}
                     className="notif-countdown"
                     initial={{ scaleX: 1 }}
                     animate={{ scaleX: 0 }}
@@ -1019,7 +1018,7 @@ export const DynamicIsland: React.FC = () => {
                   />
                 </motion.div>
               )}
-            </AnimatePresence>
+            </>
           )}
         </div>
       </motion.div>
