@@ -1,5 +1,4 @@
 import React from "react";
-import { motion } from "framer-motion";
 import { Pause, Play, SkipBack, SkipForward } from "lucide-react";
 
 interface MediaControlsProps {
@@ -27,30 +26,25 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
 
   return (
     <div className="media-controls">
-      <motion.button
+      <button
         type="button"
-        className="ctrl-btn ctrl-secondary"
+        className="ctrl-btn ctrl-secondary ctrl-prev"
         disabled={!canPrevious}
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
         onClick={(e) => {
           e.stopPropagation();
           onPrevious();
         }}
         title="Traccia precedente"
       >
-        <SkipBack size={16} fill="currentColor" strokeWidth={1.8} />
-      </motion.button>
+        <SkipBack size={17} fill="currentColor" strokeWidth={1.8} />
+      </button>
 
-      <motion.button
+      <button
         type="button"
         className="ctrl-btn ctrl-primary"
         disabled={!canPlayPause}
-        whileHover={{ scale: 1.08 }}
-        whileTap={{ scale: 0.92 }}
         style={{
-          background: `linear-gradient(135deg, rgba(${r}, ${g}, ${b}, 0.95), rgba(${r}, ${g}, ${b}, 0.78))`,
-          boxShadow: `0 3px 10px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.4)`,
+          background: `rgb(${r}, ${g}, ${b})`,
         }}
         onClick={(e) => {
           e.stopPropagation();
@@ -59,31 +53,29 @@ export const MediaControls: React.FC<MediaControlsProps> = ({
         title={isPlaying ? "Pausa" : "Riproduci"}
       >
         {isPlaying ? (
-          <Pause size={17} fill="currentColor" strokeWidth={2} />
+          <Pause size={16} fill="currentColor" strokeWidth={2} />
         ) : (
           <Play
-            size={17}
+            size={16}
             fill="currentColor"
             strokeWidth={2}
             style={{ marginLeft: "2px" }}
           />
         )}
-      </motion.button>
+      </button>
 
-      <motion.button
+      <button
         type="button"
-        className="ctrl-btn ctrl-secondary"
+        className="ctrl-btn ctrl-secondary ctrl-next"
         disabled={!canNext}
-        whileHover={{ scale: 1.1 }}
-        whileTap={{ scale: 0.9 }}
         onClick={(e) => {
           e.stopPropagation();
           onNext();
         }}
         title="Traccia successiva"
       >
-        <SkipForward size={16} fill="currentColor" strokeWidth={1.8} />
-      </motion.button>
+        <SkipForward size={17} fill="currentColor" strokeWidth={1.8} />
+      </button>
     </div>
   );
 };
