@@ -3,17 +3,20 @@ import {
   Bell,
   BellOff,
   Check,
+  Clock,
   Globe,
   Layers,
   MonitorOff,
   MoveHorizontal,
   Palette,
+  Power,
   Sparkles,
 } from "lucide-react";
 import { TRANSLATIONS } from "../i18n";
 import {
   AppLocale,
   ClockColorPreset,
+  ClockStyle,
   PillPosition,
   PillTheme,
 } from "../types/media";
@@ -22,18 +25,22 @@ import { CLOCK_PALETTE_LIST } from "./PixelClock";
 interface SettingsPanelProps {
   locale: AppLocale;
   theme: PillTheme;
+  clockStyle: ClockStyle;
   clockColor: ClockColorPreset;
   position: PillPosition;
   notifDurationSecs: number;
   suppressWindowsBanners: boolean;
   autoHideFullscreen: boolean;
+  autostart: boolean;
   onLocaleChange: (next: AppLocale) => void;
   onThemeChange: (next: PillTheme) => void;
+  onClockStyleChange: (next: ClockStyle) => void;
   onClockColorChange: (next: ClockColorPreset) => void;
   onPositionChange: (next: PillPosition) => void;
   onNotifDurationChange: (secs: number) => void;
   onSuppressWindowsBannersChange: (enabled: boolean) => void;
   onAutoHideChange: (enabled: boolean) => void;
+  onAutostartChange: (enabled: boolean) => void;
   onTestNotification: () => void;
   onClose: () => void;
 }
@@ -41,18 +48,22 @@ interface SettingsPanelProps {
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   locale,
   theme,
+  clockStyle,
   clockColor,
   position,
   notifDurationSecs,
   suppressWindowsBanners,
   autoHideFullscreen,
+  autostart,
   onLocaleChange,
   onThemeChange,
+  onClockStyleChange,
   onClockColorChange,
   onPositionChange,
   onNotifDurationChange,
   onSuppressWindowsBannersChange,
   onAutoHideChange,
+  onAutostartChange,
   onTestNotification,
   onClose,
 }) => {
@@ -126,6 +137,36 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 >
                   <Layers size={10} />
                   <span>{t.themeSolid}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label-wrap">
+                <Clock size={12} className="settings-row-ico" />
+                <span className="settings-label">{t.clockStyle}</span>
+              </div>
+              <div className="segmented-control">
+                <button
+                  type="button"
+                  className={`seg-btn ${clockStyle === "pixel" ? "active" : ""}`}
+                  onClick={() => onClockStyleChange("pixel")}
+                >
+                  {t.clockStylePixel}
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${clockStyle === "minimal" ? "active" : ""}`}
+                  onClick={() => onClockStyleChange("minimal")}
+                >
+                  {t.clockStyleMinimal}
+                </button>
+                <button
+                  type="button"
+                  className={`seg-btn ${clockStyle === "mono" ? "active" : ""}`}
+                  onClick={() => onClockStyleChange("mono")}
+                >
+                  {t.clockStyleMono}
                 </button>
               </div>
             </div>
@@ -243,6 +284,22 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 aria-checked={autoHideFullscreen}
                 className={`toggle-switch ${autoHideFullscreen ? "on" : ""}`}
                 onClick={() => onAutoHideChange(!autoHideFullscreen)}
+              >
+                <span className="toggle-thumb" />
+              </button>
+            </div>
+
+            <div className="settings-row">
+              <div className="settings-label-wrap">
+                <Power size={12} className="settings-row-ico" />
+                <span className="settings-label">{t.autostart}</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autostart}
+                className={`toggle-switch ${autostart ? "on" : ""}`}
+                onClick={() => onAutostartChange(!autostart)}
               >
                 <span className="toggle-thumb" />
               </button>

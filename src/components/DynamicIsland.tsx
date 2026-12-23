@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
+  Archive,
   CheckCircle2,
   ClipboardList,
   Disc3,
@@ -11,7 +12,12 @@ import {
   Music2,
   Settings,
   Share2,
+  Terminal,
+  Timer,
   UploadCloud,
+  Volume1,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 import { TRANSLATIONS } from "../i18n";
 import {
@@ -19,19 +25,27 @@ import {
   AppNotification,
   ClipboardEntry,
   ClockColorPreset,
+  ClockStyle,
   DEFAULT_MEDIA_STATE,
+  DevPortEntry,
   IslandMode,
   MediaState,
   PillPosition,
   PillTheme,
+  PrivacyStatus,
   QuickShareDragPayload,
+  ShelfItem,
+  VolumeState,
 } from "../types/media";
 import { AppIcon } from "./AppIcon";
 import { AudioVisualizer } from "./AudioVisualizer";
 import { ClipboardPanel } from "./ClipboardPanel";
+import { DevPortsPanel } from "./DevPortsPanel";
 import { MediaControls } from "./MediaControls";
-import { PixelClock } from "./PixelClock";
+import { PixelClock, PixelCountdown } from "./PixelClock";
+import { PomodoroPanel } from "./PomodoroPanel";
 import { SettingsPanel } from "./SettingsPanel";
+import { ShelfPanel } from "./ShelfPanel";
 
 const THEME_STORAGE_KEY = "cool-widgets-theme";
 const POSITION_STORAGE_KEY = "cool-widgets-position";
@@ -40,18 +54,48 @@ const AUTOHIDE_STORAGE_KEY = "cool-widgets-autohide-fullscreen";
 const SUPPRESS_BANNERS_STORAGE_KEY = "cool-widgets-suppress-win-banners";
 const LOCALE_STORAGE_KEY = "cool-widgets-locale";
 const CLOCK_COLOR_STORAGE_KEY = "cool-widgets-clock-color";
+const CLOCK_STYLE_STORAGE_KEY = "cool-widgets-clock-style";
 
 const DIMENSIONS: Record<IslandMode, { width: number; height: number; radius: number }> = {
   idle: { width: 256, height: 36, radius: 19 },
-  "idle-hover": { width: 296, height: 56, radius: 22 },
+  "idle-hover": { width: 344, height: 56, radius: 22 },
   compact: { width: 348, height: 38, radius: 20 },
   announce: { width: 414, height: 50, radius: 25 },
   expanded: { width: 398, height: 172, radius: 28 },
-  notification: { width: 366, height: 72, radius: 24 },
-  quickshare: { width: 344, height: 86, radius: 26 },
-  settings: { width: 404, height: 364, radius: 24 },
+  notification: { width: 416, height: 84, radius: 26 },
+  quickshare: { width: 410, height: 92, radius: 26 },
+  settings: { width: 404, height: 432, radius: 24 },
   clipboard: { width: 396, height: 256, radius: 24 },
+  shelf: { width: 396, height: 256, radius: 24 },
+  ports: { width: 396, height: 256, radius: 24 },
+  volume: { width: 286, height: 42, radius: 21 },
+  timer: { width: 386, height: 196, radius: 24 },
 };
+
+function playTimerChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [880, 1174.66];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + i * 0.16;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.14, start + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.48);
+    });
+  } catch {
+    // Audio playback optional
+  }
+}
 
 const SPRING_CONFIG = {
   type: "spring" as const,
@@ -92,6 +136,12 @@ export const DynamicIsland: React.FC = () => {
     return saved === "solid" ? "solid" : "glass";
   });
 
+  const [clockStyle, setClockStyle] = useState<ClockStyle>(() => {
+    const saved = window.localStorage.getItem(CLOCK_STYLE_STORAGE_KEY);
+    if (saved === "minimal" || saved === "mono") return saved;
+    return "pixel";
+  });
+
   const [clockColor, setClockColor] = useState<ClockColorPreset>(() => {
     const saved = window.localStorage.getItem(CLOCK_COLOR_STORAGE_KEY);
     if (
@@ -128,10 +178,32 @@ export const DynamicIsland: React.FC = () => {
     return saved === "false" ? false : true;
   });
 
+  const [autostart, setAutostart] = useState(false);
+
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [clipboardOpen, setClipboardOpen] = useState(false);
+  const [timerOpen, setTimerOpen] = useState(false);
+  const [shelfOpen, setShelfOpen] = useState(false);
+  const [portsOpen, setPortsOpen] = useState(false);
   const [clipboardItems, setClipboardItems] = useState<ClipboardEntry[]>([]);
+  const [shelfItems, setShelfItems] = useState<ShelfItem[]>([]);
+  const [devPorts, setDevPorts] = useState<DevPortEntry[]>([]);
   const [dragPreviewZone, setDragPreviewZone] = useState<PillPosition | null>(null);
+
+  // Volume OSD & Privacy indicators
+  const [volumeOsd, setVolumeOsd] = useState<VolumeState | null>(null);
+  const volumeTimerRef = useRef<number | null>(null);
+  const [privacy, setPrivacy] = useState<PrivacyStatus>({
+    micActive: false,
+    camActive: false,
+  });
+
+  // Pomodoro / Timer state
+  const [timerTotalSecs, setTimerTotalSecs] = useState(25 * 60);
+  const [timerRemainingSecs, setTimerRemainingSecs] = useState(25 * 60);
+  const [timerRunning, setTimerRunning] = useState(false);
+  const localeRef = useRef<AppLocale>(locale);
+  localeRef.current = locale;
 
   const [media, setMedia] = useState<MediaState>(DEFAULT_MEDIA_STATE);
   const [levels, setLevels] = useState<number[]>([0, 0, 0, 0, 0]);
@@ -174,6 +246,11 @@ export const DynamicIsland: React.FC = () => {
     }
   }, []);
 
+  const applyClockStyle = useCallback((next: ClockStyle) => {
+    setClockStyle(next);
+    window.localStorage.setItem(CLOCK_STYLE_STORAGE_KEY, next);
+  }, []);
+
   const applyClockColor = useCallback((next: ClockColorPreset) => {
     setClockColor(next);
     window.localStorage.setItem(CLOCK_COLOR_STORAGE_KEY, next);
@@ -210,6 +287,15 @@ export const DynamicIsland: React.FC = () => {
     }
   }, []);
 
+  const applyAutostart = useCallback((enabled: boolean) => {
+    setAutostart(enabled);
+    invoke<boolean>("set_autostart_enabled", { enabled })
+      .then((ok) => {
+        if (!ok) setAutostart(!enabled);
+      })
+      .catch(() => {});
+  }, []);
+
   // Sync saved preferences to Rust backend on startup
   useEffect(() => {
     invoke("sync_theme_menu", { theme }).catch(() => {});
@@ -234,24 +320,43 @@ export const DynamicIsland: React.FC = () => {
     invoke("set_suppress_windows_banners", { enabled: initialSuppress }).catch(
       () => {}
     );
+
+    invoke<boolean>("get_autostart_enabled")
+      .then((v) => setAutostart(v))
+      .catch(() => {});
+
+    invoke<PrivacyStatus>("get_privacy_status")
+      .then((p) => setPrivacy(p))
+      .catch(() => {});
   }, []);
 
-  // Close settings or clipboard panel with Escape
+  // Close open panels with Escape
   useEffect(() => {
-    if (!settingsOpen && !clipboardOpen) return;
+    if (!settingsOpen && !clipboardOpen && !timerOpen && !shelfOpen && !portsOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setSettingsOpen(false);
         setClipboardOpen(false);
+        setTimerOpen(false);
+        setShelfOpen(false);
+        setPortsOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [settingsOpen, clipboardOpen]);
+  }, [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen]);
 
   const handlePillPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0 || settingsOpen || clipboardOpen) return;
+      if (
+        e.button !== 0 ||
+        settingsOpen ||
+        clipboardOpen ||
+        timerOpen ||
+        shelfOpen ||
+        portsOpen
+      )
+        return;
       const target = e.target as HTMLElement | null;
       if (target?.closest("button, input, .progress-track")) return;
 
@@ -276,7 +381,7 @@ export const DynamicIsland: React.FC = () => {
       window.addEventListener("pointerup", cleanup);
       window.addEventListener("pointercancel", cleanup);
     },
-    [settingsOpen, clipboardOpen]
+    [settingsOpen, clipboardOpen, timerOpen, shelfOpen, portsOpen]
   );
 
   // Dismiss current notification and return to next queued one or initial pill
@@ -328,6 +433,43 @@ export const DynamicIsland: React.FC = () => {
       }
     };
   }, [activeNotif?.seq, notifDurationSecs, dismissNotification]);
+
+  // Pomodoro countdown ticker
+  useEffect(() => {
+    if (!timerRunning) return;
+    const id = window.setInterval(() => {
+      setTimerRemainingSecs((prev) => {
+        if (prev <= 1) {
+          setTimerRunning(false);
+          playTimerChime();
+          const tr = TRANSLATIONS[localeRef.current].timer;
+          enqueueNotification({
+            id: Date.now(),
+            appName: tr.title,
+            appKey: "timer",
+            appId: "timer",
+            title: tr.finishedTitle,
+            body: tr.finishedBody,
+            accentColor: [251, 146, 60],
+            arrivalMs: Date.now(),
+          });
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timerRunning, enqueueNotification]);
+
+  const showVolumeOsd = useCallback((vol: VolumeState) => {
+    setVolumeOsd(vol);
+    if (volumeTimerRef.current) {
+      window.clearTimeout(volumeTimerRef.current);
+    }
+    volumeTimerRef.current = window.setTimeout(() => {
+      setVolumeOsd(null);
+    }, 1650);
+  }, []);
 
   const triggerAnnouncement = useCallback(() => {
     setAnnouncing(true);
@@ -390,6 +532,18 @@ export const DynamicIsland: React.FC = () => {
       })
       .catch(() => {});
 
+    invoke<ShelfItem[]>("get_shelf_items")
+      .then((items) => {
+        if (!disposed) setShelfItems(items);
+      })
+      .catch(() => {});
+
+    invoke<DevPortEntry[]>("get_dev_ports")
+      .then((ports) => {
+        if (!disposed) setDevPorts(ports);
+      })
+      .catch(() => {});
+
     register<MediaState>("media-state", handleState);
     register<number[]>("audio-levels", (lvls) => setLevels(lvls));
     register<boolean>("fullscreen-changed", (fs) => setFullscreenHidden(fs));
@@ -410,10 +564,10 @@ export const DynamicIsland: React.FC = () => {
       }
 
       setQuickShare(payload);
-      if (payload.state === "sent") {
+      if (payload.state === "sent" || payload.state === "parked") {
         quickShareTimerRef.current = window.setTimeout(() => {
           setQuickShare(null);
-        }, 2600);
+        }, payload.state === "parked" ? 1700 : 2600);
       } else if (payload.state === "error") {
         quickShareTimerRef.current = window.setTimeout(() => {
           setQuickShare(null);
@@ -441,15 +595,60 @@ export const DynamicIsland: React.FC = () => {
     });
     register<void>("open-settings", () => {
       setClipboardOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
       setSettingsOpen(true);
     });
     register<void>("open-clipboard", () => {
       setSettingsOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
       setClipboardOpen(true);
+    });
+    register<void>("toggle-clipboard", () => {
+      setSettingsOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
+      setClipboardOpen((prev) => !prev);
+    });
+    register<void>("open-timer", () => {
+      setSettingsOpen(false);
+      setClipboardOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(false);
+      setTimerOpen(true);
+    });
+    register<void>("open-shelf", () => {
+      setSettingsOpen(false);
+      setClipboardOpen(false);
+      setTimerOpen(false);
+      setPortsOpen(false);
+      setShelfOpen(true);
+    });
+    register<void>("open-ports", () => {
+      setSettingsOpen(false);
+      setClipboardOpen(false);
+      setTimerOpen(false);
+      setShelfOpen(false);
+      setPortsOpen(true);
+      invoke<DevPortEntry[]>("get_dev_ports")
+        .then((p) => setDevPorts(p))
+        .catch(() => {});
     });
     register<ClipboardEntry[]>("clipboard-history", (items) => {
       setClipboardItems(items);
     });
+    register<ShelfItem[]>("shelf-items", (items) => {
+      setShelfItems(items);
+    });
+    register<DevPortEntry[]>("dev-ports", (ports) => {
+      setDevPorts(ports);
+    });
+    register<VolumeState>("volume-changed", showVolumeOsd);
+    register<PrivacyStatus>("privacy-status", (p) => setPrivacy(p));
     register<boolean>("autohide-changed", (enabled) => {
       applyAutoHide(enabled, false);
     });
@@ -461,6 +660,7 @@ export const DynamicIsland: React.FC = () => {
       if (leaveTimerRef.current) window.clearTimeout(leaveTimerRef.current);
       if (notifTimerRef.current) window.clearTimeout(notifTimerRef.current);
       if (quickShareTimerRef.current) window.clearTimeout(quickShareTimerRef.current);
+      if (volumeTimerRef.current) window.clearTimeout(volumeTimerRef.current);
     };
   }, [
     triggerAnnouncement,
@@ -468,6 +668,7 @@ export const DynamicIsland: React.FC = () => {
     applyPosition,
     applyAutoHide,
     enqueueNotification,
+    showVolumeOsd,
   ]);
 
   // Live 1-second precision clock tick for animated seconds
@@ -505,11 +706,15 @@ export const DynamicIsland: React.FC = () => {
     return () => window.clearInterval(id);
   }, [media]);
 
-  // Priority order: Quick Share > Clipboard > Settings > Notification > Expanded > Announce > Compact > Idle
+  // Priority order: Drop Zone > Shelf > Dev Ports > Clipboard > Timer > Settings > Volume OSD > Notification > Media > Idle
   const mode: IslandMode = useMemo(() => {
     if (quickShare) return "quickshare";
+    if (shelfOpen) return "shelf";
+    if (portsOpen) return "ports";
     if (clipboardOpen) return "clipboard";
+    if (timerOpen) return "timer";
     if (settingsOpen) return "settings";
+    if (volumeOsd) return "volume";
     if (activeNotif) return "notification";
     if (!media.hasSession) {
       return hovered ? "idle-hover" : "idle";
@@ -519,8 +724,12 @@ export const DynamicIsland: React.FC = () => {
     return "compact";
   }, [
     quickShare,
+    shelfOpen,
+    portsOpen,
     clipboardOpen,
+    timerOpen,
     settingsOpen,
+    volumeOsd,
     activeNotif,
     media.hasSession,
     hovered,
@@ -528,14 +737,27 @@ export const DynamicIsland: React.FC = () => {
   ]);
 
   const baseDims = DIMENSIONS[mode];
-  // Give a bit of extra horizontal room for AM/PM in English clock views
-  const dims =
+  const hasPrivacyDot = privacy.micActive || privacy.camActive;
+  const hasRunningMiniTimer = timerRunning && timerRemainingSecs > 0;
+  let extraWidth = 0;
+  if (
     locale === "en" &&
     (mode === "idle" ||
       mode === "idle-hover" ||
       mode === "compact" ||
       mode === "announce")
-      ? { ...baseDims, width: Math.min(444, baseDims.width + 18) }
+  ) {
+    extraWidth += 18;
+  }
+  if (mode === "idle" && hasRunningMiniTimer) {
+    extraWidth += 76;
+  }
+  if ((mode === "idle" || mode === "compact") && hasPrivacyDot) {
+    extraWidth += privacy.micActive && privacy.camActive ? 22 : 14;
+  }
+  const dims =
+    extraWidth > 0
+      ? { ...baseDims, width: Math.min(444, baseDims.width + extraWidth) }
       : baseDims;
   const hidden = fullscreenHidden || userHidden;
   const t = TRANSLATIONS[locale];
@@ -600,14 +822,43 @@ export const DynamicIsland: React.FC = () => {
     invoke("media_seek", { positionSecs: targetSecs }).catch(() => {});
   };
 
+  const handleVolumeTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    invoke<VolumeState | null>("set_system_volume", { level: ratio })
+      .then((st) => {
+        if (st) showVolumeOsd(st);
+      })
+      .catch(() => {});
+  };
+
+  const renderPrivacyDots = () => {
+    if (!privacy.micActive && !privacy.camActive) return null;
+    return (
+      <span className="privacy-dots">
+        {privacy.micActive && (
+          <span
+            className="privacy-dot dot-mic"
+            title={t.privacy.micActive(privacy.micApp || "App")}
+          />
+        )}
+        {privacy.camActive && (
+          <span
+            className="privacy-dot dot-cam"
+            title={t.privacy.camActive(privacy.camApp || "App")}
+          />
+        )}
+      </span>
+    );
+  };
+
   const [r, g, b] = media.accentColor;
   const [r2, g2, b2] = media.accentSecondary;
   const progressPct =
     media.durationSecs > 0
       ? Math.max(0, Math.min(100, (elapsedSecs / media.durationSecs) * 100))
       : 0;
-
-  const notifAccent = activeNotif?.accentColor ?? [56, 189, 248];
 
   return (
     <div className={`island-stage align-${position}`}>
@@ -618,8 +869,17 @@ export const DynamicIsland: React.FC = () => {
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
         onClick={() => {
-          if (mode === "notification") {
+          if (mode === "notification" && activeNotif) {
+            const clicked = activeNotif;
             dismissNotification();
+            if (clicked.appId === "timer") {
+              setTimerOpen(true);
+            } else {
+              invoke("open_notification_app", {
+                appId: clicked.appId,
+                appName: clicked.appName,
+              }).catch(() => {});
+            }
           }
         }}
         initial={{
@@ -631,16 +891,32 @@ export const DynamicIsland: React.FC = () => {
         animate={{
           y: hidden ? -76 : 0,
           opacity: hidden ? 0 : 1,
+          scale: mode === "notification" ? 1.055 : 1,
           width: dims.width,
           height: dims.height,
           borderRadius: dims.radius,
         }}
-        transition={SPRING_CONFIG}
+        transition={{
+          ...SPRING_CONFIG,
+          scale: {
+            type: "spring",
+            stiffness: 240,
+            damping: 24,
+            mass: 0.9,
+          },
+          width:
+            mode === "notification"
+              ? { type: "spring", stiffness: 260, damping: 26, mass: 0.9 }
+              : SPRING_CONFIG,
+          height:
+            mode === "notification"
+              ? { type: "spring", stiffness: 260, damping: 26, mass: 0.9 }
+              : SPRING_CONFIG,
+        }}
         style={
           {
             "--accent-rgb": `${r}, ${g}, ${b}`,
             "--accent2-rgb": `${r2}, ${g2}, ${b2}`,
-            "--notif-rgb": `${notifAccent[0]}, ${notifAccent[1]}, ${notifAccent[2]}`,
           } as React.CSSProperties
         }
       >
@@ -677,65 +953,164 @@ export const DynamicIsland: React.FC = () => {
             </div>
           ) : (
             <>
-              {/* 1. QUICK SHARE DRAG & DROP VIEW */}
+              {/* 1. DUAL DROP ZONE (QUICK SHARE | FILE SHELF) */}
               {mode === "quickshare" && quickShare && (
+                quickShare.state === "enter" ? (
+                  <motion.div
+                    key="drop-dual"
+                    className="view-dual-drop"
+                    initial={{ opacity: 0, scale: 0.96 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.16 }}
+                  >
+                    <div
+                      className={`drop-half ${quickShare.target !== "shelf" ? "is-active" : ""}`}
+                    >
+                      <UploadCloud size={17} />
+                      <div className="drop-half-text">
+                        <span className="drop-half-title">
+                          {t.quickshare.zoneQuickShareTitle}
+                        </span>
+                        <span className="drop-half-sub">
+                          {t.quickshare.zoneQuickShareSub}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className={`drop-half ${quickShare.target === "shelf" ? "is-active" : ""}`}
+                    >
+                      <Archive size={17} />
+                      <div className="drop-half-text">
+                        <span className="drop-half-title">
+                          {t.quickshare.zoneShelfTitle}
+                        </span>
+                        <span className="drop-half-sub">
+                          {t.quickshare.zoneShelfSub}
+                        </span>
+                      </div>
+                    </div>
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key={`qs-${quickShare.state}`}
+                    className={`view-quickshare qs-${quickShare.state}`}
+                    initial={{ opacity: 0, scale: 0.94 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: 0.18 }}
+                  >
+                    <div className="qs-icon-badge">
+                      {quickShare.state === "sent" || quickShare.state === "parked" ? (
+                        <CheckCircle2 size={20} color="#34d399" />
+                      ) : (
+                        <Share2 size={19} color="#60a5fa" />
+                      )}
+                    </div>
+
+                    <div className="qs-body">
+                      <div className="qs-title">
+                        {quickShare.state === "sending" && t.quickshare.opening}
+                        {quickShare.state === "sent" &&
+                          (quickShare.message || t.quickshare.sentFallback)}
+                        {quickShare.state === "parked" &&
+                          t.quickshare.parkedTitle(quickShare.count)}
+                        {quickShare.state === "error" && t.quickshare.notReady}
+                      </div>
+
+                      <div className="qs-sub">
+                        {quickShare.state === "sending" &&
+                          (quickShare.names[0] || t.quickshare.preparing)}
+                        {quickShare.state === "sent" && t.quickshare.selectPhone}
+                        {quickShare.state === "parked" && t.quickshare.parkedSub}
+                        {quickShare.state === "error" &&
+                          (quickShare.message || t.quickshare.installHint)}
+                      </div>
+                    </div>
+
+                    {quickShare.state === "error" && !quickShare.installed && (
+                      <button
+                        type="button"
+                        className="qs-install-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          invoke("open_quick_share_download").catch(() => {});
+                        }}
+                        title={t.quickshare.downloadTitle}
+                      >
+                        <Download size={13} />
+                        <span>{t.quickshare.download}</span>
+                      </button>
+                    )}
+                  </motion.div>
+                )
+              )}
+
+              {/* 1.5 FILE SHELF PANEL */}
+              {mode === "shelf" && (
                 <motion.div
-                  key={`qs-${quickShare.state}`}
-                  className={`view-quickshare qs-${quickShare.state}`}
-                  initial={{ opacity: 0, scale: 0.94 }}
+                  key="shelf"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
                   animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.94 }}
                   transition={{ duration: 0.18 }}
                 >
-                  <div className="qs-icon-badge">
-                    {quickShare.state === "sent" ? (
-                      <CheckCircle2 size={20} color="#34d399" />
-                    ) : quickShare.state === "enter" ? (
-                      <UploadCloud size={20} color="#60a5fa" />
-                    ) : (
-                      <Share2 size={19} color="#60a5fa" />
-                    )}
-                  </div>
+                  <ShelfPanel
+                    locale={locale}
+                    items={shelfItems}
+                    onCopyFile={async (id) => {
+                      await invoke("shelf_copy_file", { id }).catch(() => {});
+                    }}
+                    onCopyAll={async () => {
+                      await invoke("shelf_copy_all").catch(() => {});
+                    }}
+                    onSendQuickShare={(id) => {
+                      invoke("shelf_send_quickshare", { id }).catch(() => {});
+                    }}
+                    onRevealFile={(id) => {
+                      invoke("shelf_reveal_file", { id }).catch(() => {});
+                    }}
+                    onRemove={(id) => {
+                      invoke("shelf_remove_item", { id }).catch(() => {});
+                    }}
+                    onClear={() => {
+                      invoke("shelf_clear").catch(() => {});
+                    }}
+                    onClose={() => {
+                      setShelfOpen(false);
+                      setHovered(false);
+                    }}
+                  />
+                </motion.div>
+              )}
 
-                  <div className="qs-body">
-                    <div className="qs-title">
-                      {quickShare.state === "enter" &&
-                        (quickShare.count > 1
-                          ? t.quickshare.dropMultiple(quickShare.count)
-                          : t.quickshare.dropSingle)}
-                      {quickShare.state === "sending" && t.quickshare.opening}
-                      {quickShare.state === "sent" &&
-                        (quickShare.message || t.quickshare.sentFallback)}
-                      {quickShare.state === "error" && t.quickshare.notReady}
-                    </div>
-
-                    <div className="qs-sub">
-                      {quickShare.state === "enter" &&
-                        (quickShare.names.length > 0
-                          ? quickShare.names.join(", ")
-                          : t.quickshare.androidSub)}
-                      {quickShare.state === "sending" &&
-                        (quickShare.names[0] || t.quickshare.preparing)}
-                      {quickShare.state === "sent" && t.quickshare.selectPhone}
-                      {quickShare.state === "error" &&
-                        (quickShare.message || t.quickshare.installHint)}
-                    </div>
-                  </div>
-
-                  {quickShare.state === "error" && !quickShare.installed && (
-                    <button
-                      type="button"
-                      className="qs-install-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        invoke("open_quick_share_download").catch(() => {});
-                      }}
-                      title={t.quickshare.downloadTitle}
-                    >
-                      <Download size={13} />
-                      <span>{t.quickshare.download}</span>
-                    </button>
-                  )}
+              {/* 1.8 DEV PORTS PANEL */}
+              {mode === "ports" && (
+                <motion.div
+                  key="ports"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <DevPortsPanel
+                    locale={locale}
+                    ports={devPorts}
+                    onOpenPort={(port) => {
+                      invoke("open_dev_port", { port }).catch(() => {});
+                    }}
+                    onKillPort={async (pid) => {
+                      await invoke("kill_dev_port", { pid }).catch(() => {});
+                    }}
+                    onRefresh={() => {
+                      invoke<DevPortEntry[]>("get_dev_ports")
+                        .then((p) => setDevPorts(p))
+                        .catch(() => {});
+                    }}
+                    onClose={() => {
+                      setPortsOpen(false);
+                      setHovered(false);
+                    }}
+                  />
                 </motion.div>
               )}
 
@@ -773,6 +1148,110 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
+              {/* 2.5 TIMER / POMODORO PANEL VIEW */}
+              {mode === "timer" && (
+                <motion.div
+                  key="timer"
+                  style={{ width: "100%", height: "100%" }}
+                  initial={{ opacity: 0, scale: 0.96 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.18 }}
+                >
+                  <PomodoroPanel
+                    locale={locale}
+                    clockColor={clockColor}
+                    clockStyle={clockStyle}
+                    remainingSecs={timerRemainingSecs}
+                    totalSecs={timerTotalSecs}
+                    running={timerRunning}
+                    onSelectPreset={(mins) => {
+                      setTimerRunning(false);
+                      setTimerTotalSecs(mins * 60);
+                      setTimerRemainingSecs(mins * 60);
+                    }}
+                    onAdjustMinutes={(delta) => {
+                      if (timerRunning) return;
+                      const next = Math.max(
+                        60,
+                        Math.min(99 * 60, timerRemainingSecs + delta * 60)
+                      );
+                      setTimerTotalSecs(next);
+                      setTimerRemainingSecs(next);
+                    }}
+                    onToggleRun={() => {
+                      if (timerRemainingSecs <= 0) {
+                        setTimerRemainingSecs(timerTotalSecs);
+                      }
+                      setTimerRunning((prev) => !prev);
+                    }}
+                    onReset={() => {
+                      setTimerRunning(false);
+                      setTimerRemainingSecs(timerTotalSecs);
+                    }}
+                    onClose={() => {
+                      setTimerOpen(false);
+                      setHovered(false);
+                    }}
+                  />
+                </motion.div>
+              )}
+
+              {/* 2.8 VOLUME OSD VIEW */}
+              {mode === "volume" && volumeOsd && (
+                <motion.div
+                  key="volume"
+                  className="view-volume"
+                  initial={{ opacity: 0, scale: 0.95 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  transition={{ duration: 0.14 }}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="cb-icon-btn"
+                    onClick={() => {
+                      invoke<VolumeState | null>("toggle_system_mute")
+                        .then((st) => {
+                          if (st) showVolumeOsd(st);
+                        })
+                        .catch(() => {});
+                    }}
+                    title={t.volume.toggleMute}
+                  >
+                    {volumeOsd.muted || volumeOsd.level <= 0.005 ? (
+                      <VolumeX size={15} color="#f87171" />
+                    ) : volumeOsd.level < 0.5 ? (
+                      <Volume1 size={15} />
+                    ) : (
+                      <Volume2 size={15} />
+                    )}
+                  </button>
+
+                  <div
+                    className="volume-track"
+                    onClick={handleVolumeTrackClick}
+                    role="slider"
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-valuenow={Math.round(volumeOsd.level * 100)}
+                    tabIndex={0}
+                  >
+                    <div
+                      className={`volume-fill ${volumeOsd.muted ? "is-muted" : ""}`}
+                      style={{
+                        width: `${volumeOsd.muted ? 0 : Math.round(volumeOsd.level * 100)}%`,
+                      }}
+                    />
+                  </div>
+
+                  <span className="volume-pct">
+                    {volumeOsd.muted
+                      ? t.volume.muted
+                      : `${Math.round(volumeOsd.level * 100)}%`}
+                  </span>
+                </motion.div>
+              )}
+
               {/* 3. SETTINGS PANEL VIEW */}
               {mode === "settings" && (
                 <motion.div
@@ -786,18 +1265,22 @@ export const DynamicIsland: React.FC = () => {
                   <SettingsPanel
                     locale={locale}
                     theme={theme}
+                    clockStyle={clockStyle}
                     clockColor={clockColor}
                     position={position}
                     notifDurationSecs={notifDurationSecs}
                     suppressWindowsBanners={suppressWindowsBanners}
                     autoHideFullscreen={autoHideFullscreen}
+                    autostart={autostart}
                     onLocaleChange={applyLocale}
                     onThemeChange={(t) => applyTheme(t, true)}
+                    onClockStyleChange={applyClockStyle}
                     onClockColorChange={applyClockColor}
                     onPositionChange={(p) => applyPosition(p, true, true)}
                     onNotifDurationChange={applyNotifDuration}
                     onSuppressWindowsBannersChange={applySuppressBanners}
                     onAutoHideChange={(v) => applyAutoHide(v, true)}
+                    onAutostartChange={applyAutostart}
                     onTestNotification={() => {
                       setSettingsOpen(false);
                       setHovered(false);
@@ -808,29 +1291,20 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 4. WINDOWS APP NOTIFICATION VIEW (ILLUMINATED + ATTENTION SHAKE) */}
+              {/* 4. WINDOWS APP NOTIFICATION VIEW (FLUID ZOOM) */}
               {mode === "notification" && activeNotif && (
                 <motion.div
                   key={`notif-${activeNotif.seq}`}
                   className="view-notification"
-                  initial={{ opacity: 0, scale: 0.94, x: 0 }}
-                  animate={{
-                    opacity: 1,
-                    scale: [0.94, 1.025, 1],
-                    x: [0, -7, 7, -5, 5, -2.5, 2.5, 0],
-                  }}
+                  initial={{ opacity: 0, scale: 0.94 }}
+                  animate={{ opacity: 1, scale: 1 }}
                   transition={{
-                    duration: 0.52,
-                    ease: "easeOut",
+                    duration: 0.28,
+                    ease: [0.22, 1, 0.36, 1],
                   }}
                 >
-                  <div className="notif-flash-aura" aria-hidden="true" />
                   {activeNotif.contactImageDataUrl ? (
-                    <motion.div
-                      className="notif-avatar notif-avatar-native"
-                      animate={{ rotate: [0, -8, 8, -4, 0] }}
-                      transition={{ duration: 0.5 }}
-                    >
+                    <div className="notif-avatar notif-avatar-native">
                       <img
                         src={activeNotif.contactImageDataUrl}
                         alt={activeNotif.appName}
@@ -851,24 +1325,18 @@ export const DynamicIsland: React.FC = () => {
                           />
                         )}
                       </span>
-                    </motion.div>
+                    </div>
                   ) : activeNotif.appIconDataUrl ? (
-                    <motion.div
-                      className="notif-avatar notif-avatar-native"
-                      animate={{ rotate: [0, -8, 8, -4, 0] }}
-                      transition={{ duration: 0.5 }}
-                    >
+                    <div className="notif-avatar notif-avatar-native">
                       <img
                         src={activeNotif.appIconDataUrl}
                         alt={activeNotif.appName}
                         className="notif-app-icon-img"
                       />
-                    </motion.div>
+                    </div>
                   ) : (
-                    <motion.div
+                    <div
                       className="notif-avatar"
-                      animate={{ rotate: [0, -8, 8, -4, 0] }}
-                      transition={{ duration: 0.5 }}
                       style={{
                         background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.2)`,
                         borderColor: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.45)`,
@@ -880,7 +1348,7 @@ export const DynamicIsland: React.FC = () => {
                         appName={activeNotif.appName}
                         size={19}
                       />
-                    </motion.div>
+                    </div>
                   )}
 
                   <div className="notif-content">
@@ -904,14 +1372,11 @@ export const DynamicIsland: React.FC = () => {
                       duration: notifDurationSecs,
                       ease: "linear",
                     }}
-                    style={{
-                      background: `rgba(${activeNotif.accentColor[0]}, ${activeNotif.accentColor[1]}, ${activeNotif.accentColor[2]}, 0.78)`,
-                    }}
                   />
                 </motion.div>
               )}
 
-              {/* 5. IDLE PIXEL CLOCK PILL (HH:MM:SS + DATE) */}
+              {/* 5. IDLE PIXEL CLOCK PILL (HH:MM:SS + DATE + OPTIONAL TIMER & PRIVACY DOTS) */}
               {mode === "idle" && (
                 <motion.div
                   key="idle"
@@ -920,11 +1385,31 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.16 }}
                 >
-                  <PixelClock date={now} locale={locale} colorPreset={clockColor} />
+                  <PixelClock
+                    date={now}
+                    locale={locale}
+                    colorPreset={clockColor}
+                    clockStyle={clockStyle}
+                  />
+                  {hasRunningMiniTimer && (
+                    <>
+                      <span className="pixel-divider" aria-hidden="true" />
+                      <span className="mini-timer-chip">
+                        <PixelCountdown
+                          seconds={timerRemainingSecs}
+                          colorPreset={clockColor}
+                          clockStyle={clockStyle}
+                          running={timerRunning}
+                          size="mini"
+                        />
+                      </span>
+                    </>
+                  )}
+                  {renderPrivacyDots()}
                 </motion.div>
               )}
 
-              {/* 6. IDLE HOVER (PIXEL CLOCK + CLIPBOARD & SETTINGS BUTTONS) */}
+              {/* 6. IDLE HOVER (PIXEL CLOCK + TIMER, CLIPBOARD & SETTINGS BUTTONS) */}
               {mode === "idle-hover" && (
                 <motion.div
                   key="idle-hover"
@@ -937,6 +1422,7 @@ export const DynamicIsland: React.FC = () => {
                     date={now}
                     locale={locale}
                     colorPreset={clockColor}
+                    clockStyle={clockStyle}
                     stacked
                   />
 
@@ -947,9 +1433,69 @@ export const DynamicIsland: React.FC = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         setSettingsOpen(false);
+                        setClipboardOpen(false);
+                        setTimerOpen(false);
+                        setPortsOpen(false);
+                        setShelfOpen(true);
+                      }}
+                      title={t.shelf.openTitle}
+                    >
+                      <Archive size={13} />
+                      {shelfItems.length > 0 && (
+                        <span className="action-badge">{shelfItems.length}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className="pill-action-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen(false);
+                        setClipboardOpen(false);
+                        setTimerOpen(false);
+                        setShelfOpen(false);
+                        setPortsOpen(true);
+                        invoke<DevPortEntry[]>("get_dev_ports")
+                          .then((p) => setDevPorts(p))
+                          .catch(() => {});
+                      }}
+                      title={t.ports.openTitle}
+                    >
+                      <Terminal size={13} />
+                      {devPorts.length > 0 && (
+                        <span className="action-badge badge-live">{devPorts.length}</span>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={`pill-action-btn ${timerRunning ? "is-timer-active" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen(false);
+                        setClipboardOpen(false);
+                        setShelfOpen(false);
+                        setPortsOpen(false);
+                        setTimerOpen(true);
+                      }}
+                      title={t.timer.openTitle}
+                    >
+                      <Timer size={13} />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="pill-action-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettingsOpen(false);
+                        setTimerOpen(false);
+                        setShelfOpen(false);
+                        setPortsOpen(false);
                         setClipboardOpen(true);
                       }}
-                      title={t.clipboard.openTitle}
+                      title={`${t.clipboard.openTitle} (Alt+V)`}
                     >
                       <ClipboardList size={13} />
                       {clipboardItems.length > 0 && (
@@ -963,6 +1509,9 @@ export const DynamicIsland: React.FC = () => {
                       onClick={(e) => {
                         e.stopPropagation();
                         setClipboardOpen(false);
+                        setTimerOpen(false);
+                        setShelfOpen(false);
+                        setPortsOpen(false);
                         setSettingsOpen(true);
                       }}
                       title={t.misc.openSettings}
@@ -973,7 +1522,7 @@ export const DynamicIsland: React.FC = () => {
                 </motion.div>
               )}
 
-              {/* 7. COMPACT SPOTIFY + SIDE-BY-SIDE MINI PIXEL CLOCK */}
+              {/* 7. COMPACT SPOTIFY + SIDE-BY-SIDE MINI PIXEL CLOCK + PRIVACY DOTS */}
               {mode === "compact" && (
                 <motion.div
                   key="compact"
@@ -1022,8 +1571,10 @@ export const DynamicIsland: React.FC = () => {
                     date={now}
                     locale={locale}
                     colorPreset={clockColor}
+                    clockStyle={clockStyle}
                     mini
                   />
+                  {renderPrivacyDots()}
                 </motion.div>
               )}
 
@@ -1076,6 +1627,7 @@ export const DynamicIsland: React.FC = () => {
                     date={now}
                     locale={locale}
                     colorPreset={clockColor}
+                    clockStyle={clockStyle}
                     mini
                   />
                 </motion.div>
@@ -1142,9 +1694,66 @@ export const DynamicIsland: React.FC = () => {
                           onClick={(e) => {
                             e.stopPropagation();
                             setSettingsOpen(false);
+                            setClipboardOpen(false);
+                            setTimerOpen(false);
+                            setPortsOpen(false);
+                            setShelfOpen(true);
+                          }}
+                          title={t.shelf.openTitle}
+                        >
+                          <Archive size={12} />
+                          {shelfItems.length > 0 && (
+                            <span className="action-badge">{shelfItems.length}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSettingsOpen(false);
+                            setClipboardOpen(false);
+                            setTimerOpen(false);
+                            setShelfOpen(false);
+                            setPortsOpen(true);
+                            invoke<DevPortEntry[]>("get_dev_ports")
+                              .then((p) => setDevPorts(p))
+                              .catch(() => {});
+                          }}
+                          title={t.ports.openTitle}
+                        >
+                          <Terminal size={12} />
+                          {devPorts.length > 0 && (
+                            <span className="action-badge badge-live">{devPorts.length}</span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          className={`pill-action-btn ${timerRunning ? "is-timer-active" : ""}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSettingsOpen(false);
+                            setClipboardOpen(false);
+                            setShelfOpen(false);
+                            setPortsOpen(false);
+                            setTimerOpen(true);
+                          }}
+                          title={t.timer.openTitle}
+                        >
+                          <Timer size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-action-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSettingsOpen(false);
+                            setTimerOpen(false);
+                            setShelfOpen(false);
+                            setPortsOpen(false);
                             setClipboardOpen(true);
                           }}
-                          title={t.clipboard.openTitle}
+                          title={`${t.clipboard.openTitle} (Alt+V)`}
                         >
                           <ClipboardList size={12} />
                           {clipboardItems.length > 0 && (
@@ -1157,6 +1766,9 @@ export const DynamicIsland: React.FC = () => {
                           onClick={(e) => {
                             e.stopPropagation();
                             setClipboardOpen(false);
+                            setTimerOpen(false);
+                            setShelfOpen(false);
+                            setPortsOpen(false);
                             setSettingsOpen(true);
                           }}
                           title={t.misc.openSettings}
