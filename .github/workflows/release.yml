@@ -74,7 +74,7 @@ jobs:
             - **Cross-Platform Support**: native backends for **Windows 11**, **macOS**, and **Linux** (`.deb` + `.AppImage`)
             - **WebGL2 Liquid Glass**, **7 Clock Styles**, **7 UI Fonts**, **RustyFiles Integration**, **File Shelf**, **Dev Ports Monitor**, **Clipboard History (`Alt + V`)**, **Pomodoro**, **Spotify + WASAPI Visualizer**, **Volume OSD**, and **Privacy Dots**
           releaseDraft: false
-          prerelease: false
+          prerelease: ${{ contains(github.ref_name, '-') }}
 
       - name: Upload Windows standalone portable executable
         if: matrix.platform == 'windows-latest'
