@@ -484,14 +484,8 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                 };
 
                 let inside = if mouse_button_down {
-                    // Generous drop-catch zone aligned to current Left / Center / Right pill position
-                    let pos = *state.position.lock().unwrap();
-                    let x_ok = match pos {
-                        IslandPosition::Left => (0.0..=360.0).contains(&local_x),
-                        IslandPosition::Center => (40.0..=420.0).contains(&local_x),
-                        IslandPosition::Right => (100.0..=460.0).contains(&local_x),
-                    };
-                    x_ok && (-12.0..=150.0).contains(&local_y)
+                    // Generous drop-catch zone spanning the full 4-zone drop bar (444px inside 460px window)
+                    (0.0..=460.0).contains(&local_x) && (-12.0..=150.0).contains(&local_y)
                 } else {
                     let hb = *state.hit_box.lock().unwrap();
                     let pad = 8.0;
@@ -560,7 +554,7 @@ pub fn start_overlay_watcher(app: AppHandle, state: Arc<WindowOverlayState>) {
                     && local_y <= (hb.y + hb.height + pad);
                 let should_ignore = !inside;
                 if should_ignore != ignoring_cursor {
-                    set_win32_click_through(hwnd, should_ignore);
+                    let _ = win.set_ignore_cursor_events(should_ignore);
                     ignoring_cursor = should_ignore;
                     if should_ignore {
                         let _ = app.emit("cursor-left-pill", ());
