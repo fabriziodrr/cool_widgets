@@ -1,10 +1,13 @@
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
-use tauri::{AppHandle, Emitter};
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
+use std::sync::{atomic::AtomicBool, Arc};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::Emitter;
 
+#[cfg(windows)]
 const RUN_REG_PATH: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+#[cfg(windows)]
 const AUTOSTART_VALUE_NAME: &str = "CoolWidgets";
 
 /// Ensures only a single Cool Widgets instance runs at a time.
@@ -27,11 +30,30 @@ pub fn enforce_single_instance() {
 
 #[cfg(windows)]
 fn terminate_previous_instance(old_pid: u32) {
-    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::Foundation::{BOOL, CloseHandle, HWND, LPARAM, WPARAM};
     use windows::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, TerminateProcess, PROCESS_NAME_FORMAT,
         PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+    };
+
+    struct CloseCtx {
+        target_pid: u32,
+        posted: bool,
+    }
+
+    unsafe extern "system" fn enum_close_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut CloseCtx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == ctx.target_pid {
+            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            ctx.posted = true;
+        }
+        BOOL(1)
+    }
 
     unsafe {
         let Ok(handle) = OpenProcess(
@@ -44,7 +66,7 @@ fn terminate_previous_instance(old_pid: u32) {
 
         let mut buf = [0u16; 520];
         let mut size = buf.len() as u32;
-        let is_cool_widgets = QueryFullProcessImageNameW(
+        let exe_lower = if QueryFullProcessImageNameW(
             handle,
             PROCESS_NAME_FORMAT(0),
             windows::core::PWSTR(buf.as_mut_ptr()),
@@ -52,13 +74,31 @@ fn terminate_previous_instance(old_pid: u32) {
         )
         .is_ok()
             && size > 0
-            && String::from_utf16_lossy(&buf[..size as usize])
-                .to_lowercase()
-                .contains("cool-widgets");
+        {
+            String::from_utf16_lossy(&buf[..size as usize]).to_lowercase()
+        } else {
+            String::new()
+        };
+
+        let is_cool_widgets =
+            exe_lower.contains("cool-widgets") || exe_lower.contains("cool_widgets");
 
         if is_cool_widgets {
+            // Try graceful WM_CLOSE first so the previous instance removes its System Tray icon cleanly
+            let mut ctx = CloseCtx {
+                target_pid: old_pid,
+                posted: false,
+            };
+            let _ = EnumWindows(
+                Some(enum_close_proc),
+                LPARAM(&mut ctx as *mut CloseCtx as isize),
+            );
+            if ctx.posted {
+                std::thread::sleep(std::time::Duration::from_millis(220));
+            }
+            // Fallback hard terminate if still running
             let _ = TerminateProcess(handle, 0);
-            std::thread::sleep(std::time::Duration::from_millis(120));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
         let _ = CloseHandle(handle);
     }
