@@ -1,8 +1,57 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
+
+/// Noisy OS / desktop background daemons excluded on all platforms
+const IGNORED_PROCESSES: &[&str] = &[
+    "svchost",
+    "system",
+    "lsass",
+    "services",
+    "wininit",
+    "spoolsv",
+    "dashost",
+    "searchindexer",
+    "mdnsresponder",
+    "spotify",
+    "discord",
+    "steam",
+    "steamwebhelper",
+    "teams",
+    "ms-teams",
+    "whatsapp",
+    "telegram",
+    "nearby_share",
+    "intel_pie_service",
+    "antigravity",
+    "cool-widgets",
+    "cool_widgets",
+    "language_server",
+    "crashpad_handler",
+    "wslrelay",
+    "adb",
+    "onedrive",
+    // macOS / Linux background services
+    "controlcenter",
+    "rapportd",
+    "sharingd",
+    "airplayxpchelper",
+    "avahi-daemon",
+    "cupsd",
+    "systemd-resolve",
+    "systemd-resolved",
+    "snapd",
+    "dbus-daemon",
+    "pipewire",
+    "pulseaudio",
+];
+
+fn is_ignored_process(lower: &str) -> bool {
+    IGNORED_PROCESSES.iter().any(|bad| lower.contains(bad))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -158,36 +207,7 @@ fn maybe_insert_port(
     let lower = proc_name.to_lowercase();
 
     // Filter out noisy OS / desktop background daemons
-    const IGNORED: &[&str] = &[
-        "svchost",
-        "system",
-        "lsass",
-        "services",
-        "wininit",
-        "spoolsv",
-        "dashost",
-        "searchindexer",
-        "mDNSResponder",
-        "mdnsresponder",
-        "spotify",
-        "discord",
-        "steam",
-        "steamwebhelper",
-        "teams",
-        "ms-teams",
-        "whatsapp",
-        "telegram",
-        "nearby_share",
-        "intel_pie_service",
-        "antigravity",
-        "cool-widgets",
-        "language_server",
-        "crashpad_handler",
-        "wslrelay",
-        "adb",
-        "onedrive",
-    ];
-    if IGNORED.iter().any(|bad| lower.contains(&bad.to_lowercase())) {
+    if is_ignored_process(&lower) {
         return;
     }
 
@@ -415,14 +435,14 @@ fn insert_unix_port(
     proc_name: String,
     address: String,
 ) {
-    if port < 80 || port == 135 || port == 445 || map.contains_key(&port) {
+    if port < 80 || port >= 49152 || port == 135 || port == 445 || map.contains_key(&port) {
         return;
     }
     if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
         return;
     }
     let lower = proc_name.to_lowercase();
-    if lower.contains("cool-widgets") || lower.contains("cool_widgets") {
+    if is_ignored_process(&lower) {
         return;
     }
     let (is_known_dev, label) = classify_dev_process(&lower, port);
