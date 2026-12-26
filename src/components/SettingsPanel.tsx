@@ -42,6 +42,7 @@ const GLASS_TINT_SWATCHES = [
 
 interface SettingsPanelProps {
   locale: AppLocale;
+  platform?: string;
   theme: PillTheme;
   clockStyle: ClockStyle;
   uiFont: UiFontPreset;
@@ -134,6 +135,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ label, hint, checked, onChange })
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   locale,
+  platform = "windows",
   theme,
   clockStyle,
   uiFont,
@@ -441,23 +443,25 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                 </div>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-label-wrap">
-                  <BellOff size={12} className="settings-row-ico" />
-                  <span className="settings-label">{t.suppressWinBanners}</span>
+              {platform === "windows" && (
+                <div className="settings-row">
+                  <div className="settings-label-wrap">
+                    <BellOff size={12} className="settings-row-ico" />
+                    <span className="settings-label">{t.suppressWinBanners}</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={suppressWindowsBanners}
+                    className={`toggle-switch ${suppressWindowsBanners ? "on" : ""}`}
+                    onClick={() =>
+                      onSuppressWindowsBannersChange(!suppressWindowsBanners)
+                    }
+                  >
+                    <span className="toggle-thumb" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={suppressWindowsBanners}
-                  className={`toggle-switch ${suppressWindowsBanners ? "on" : ""}`}
-                  onClick={() =>
-                    onSuppressWindowsBannersChange(!suppressWindowsBanners)
-                  }
-                >
-                  <span className="toggle-thumb" />
-                </button>
-              </div>
+              )}
 
               <div className="settings-row">
                 <div className="settings-label-wrap">
@@ -478,7 +482,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
               <div className="settings-row">
                 <div className="settings-label-wrap">
                   <Power size={12} className="settings-row-ico" />
-                  <span className="settings-label">{t.autostart}</span>
+                  <span className="settings-label">{t.autostartFor(platform)}</span>
                 </div>
                 <button
                   type="button"

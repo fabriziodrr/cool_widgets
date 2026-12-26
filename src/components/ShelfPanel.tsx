@@ -3,6 +3,7 @@ import {
   Archive,
   Check,
   Copy,
+  ExternalLink,
   File,
   FileCode,
   FileText,
@@ -26,7 +27,9 @@ interface ShelfPanelProps {
   onCopyFile: (id: number) => Promise<void> | void;
   onCopyAll: () => Promise<void> | void;
   onStartDrag: (id: number) => void;
+  onOpenFile: (id: number) => void;
   onSendQuickShare: (id: number) => void;
+  onSendAllQuickShare: () => void;
   onShareNearby: (id: number) => void;
   onShareAllNearby: () => void;
   onShareMta: (id: number) => void;
@@ -78,7 +81,9 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
   onCopyFile,
   onCopyAll,
   onStartDrag,
+  onOpenFile,
   onSendQuickShare,
+  onSendAllQuickShare,
   onShareNearby,
   onShareAllNearby,
   onShareMta,
@@ -180,6 +185,14 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
                 title={t.shareAllNearbyTitle}
               >
                 <Laptop size={12} />
+              </button>
+              <button
+                type="button"
+                className="cb-icon-btn"
+                onClick={onSendAllQuickShare}
+                title={t.shareAllQuickShareTitle}
+              >
+                <Share2 size={12} />
               </button>
               <button
                 type="button"
@@ -295,6 +308,17 @@ export const ShelfPanel: React.FC<ShelfPanelProps> = ({
                         title={t.sendAndroidTitle}
                       >
                         <Share2 size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="cb-row-action"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onOpenFile(item.id);
+                        }}
+                        title={t.openFileTitle}
+                      >
+                        <ExternalLink size={11} />
                       </button>
                       <button
                         type="button"

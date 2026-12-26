@@ -28,9 +28,11 @@ interface MtaSharePanelProps {
   droppedFiles: { paths: string[]; names: string[] } | null;
   onClearDropped: () => void;
   onStartScan: () => void;
+  onRestartScan: () => void;
   onStopScan: () => void;
   onSendToDevice: (bleAddress: number) => void;
   onCancelTransfer: () => void;
+  onDismissTransfer: () => void;
   onOpenShelf: () => void;
   onClose: () => void;
 }
@@ -51,9 +53,11 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
   droppedFiles,
   onClearDropped,
   onStartScan,
+  onRestartScan,
   onStopScan,
   onSendToDevice,
   onCancelTransfer,
+  onDismissTransfer,
   onOpenShelf,
   onClose,
 }) => {
@@ -120,7 +124,7 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
             <button
               type="button"
               className="cb-icon-btn"
-              onClick={onStartScan}
+              onClick={onRestartScan}
               title={t.rescanTitle}
             >
               <RefreshCw size={12} />
@@ -176,13 +180,22 @@ export const MtaSharePanel: React.FC<MtaSharePanelProps> = ({
               {transfer.status === "done" && <Check size={12} />}
               <span>{transfer.message || transfer.status}</span>
             </span>
-            {isBusy && (
+            {isBusy ? (
               <button
                 type="button"
                 className="mta-cancel-link"
                 onClick={onCancelTransfer}
               >
                 {t.cancel}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="mta-payload-clear"
+                onClick={onDismissTransfer}
+                title={t.dismissStatusTitle}
+              >
+                <X size={11} />
               </button>
             )}
           </div>

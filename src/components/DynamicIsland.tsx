@@ -111,6 +111,9 @@ function playTimerChime() {
       osc.start(start);
       osc.stop(start + 0.48);
     });
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 900);
   } catch {
     // Audio playback optional
   }
@@ -281,6 +284,8 @@ export const DynamicIsland: React.FC = () => {
   const [timerTotalSecs, setTimerTotalSecs] = useState(25 * 60);
   const [timerRemainingSecs, setTimerRemainingSecs] = useState(25 * 60);
   const [timerRunning, setTimerRunning] = useState(false);
+  const timerRemainingRef = useRef(timerRemainingSecs);
+  timerRemainingRef.current = timerRemainingSecs;
   const localeRef = useRef<AppLocale>(locale);
   localeRef.current = locale;
 
@@ -315,6 +320,40 @@ export const DynamicIsland: React.FC = () => {
   const applyLocale = useCallback((next: AppLocale) => {
     setLocale(next);
     window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+    invoke("set_app_locale", { locale: next })
+      .then(() =>
+        invoke<MtaCapabilities>("mta_get_capabilities")
+          .then((caps) => setMtaCaps(caps))
+          .catch(() => {})
+      )
+      .catch(() => {});
+  }, []);
+
+  // Stable MTA callbacks so MtaSharePanel's scan lifecycle effect only runs on mount/unmount
+  const handleMtaStartScan = useCallback(() => {
+    invoke("mta_start_scan").catch(() => {});
+    invoke<MtaDevice[]>("mta_get_devices")
+      .then((devs) => setMtaDevices(devs))
+      .catch(() => {});
+    invoke<MtaTransferState>("mta_get_transfer_state")
+      .then((st) => setMtaTransfer(st))
+      .catch(() => {});
+  }, []);
+
+  const handleMtaRestartScan = useCallback(() => {
+    invoke("mta_restart_scan").catch(() => {});
+  }, []);
+
+  const handleMtaStopScan = useCallback(() => {
+    invoke("mta_stop_scan").catch(() => {});
+  }, []);
+
+  const handleMtaCancelTransfer = useCallback(() => {
+    invoke("mta_cancel_transfer").catch(() => {});
+  }, []);
+
+  const handleMtaDismissTransfer = useCallback(() => {
+    invoke("mta_reset_transfer").catch(() => {});
   }, []);
 
   const applyTheme = useCallback((next: PillTheme, syncBackend = true) => {
@@ -497,6 +536,16 @@ export const DynamicIsland: React.FC = () => {
   }, [theme]);
 
   useEffect(() => {
+    const savedLocale = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+    const initialLocale: AppLocale = savedLocale === "en" ? "en" : "it";
+    invoke("set_app_locale", { locale: initialLocale })
+      .then(() =>
+        invoke<MtaCapabilities>("mta_get_capabilities")
+          .then((caps) => setMtaCaps(caps))
+          .catch(() => {})
+      )
+      .catch(() => {});
+
     const savedPos = window.localStorage.getItem(POSITION_STORAGE_KEY);
     const initialPos: PillPosition =
       savedPos === "left" || savedPos === "right" ? savedPos : "center";
@@ -537,6 +586,7 @@ export const DynamicIsland: React.FC = () => {
         setPortsOpen(false);
         setMtaOpen(false);
         setMtaTargetShelfId(null);
+        setMtaDroppedFiles(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -632,30 +682,32 @@ export const DynamicIsland: React.FC = () => {
     };
   }, [activeNotif?.seq, notifDurationSecs, dismissNotification]);
 
-  // Pomodoro countdown ticker
+  // Drift-free Pomodoro countdown ticker anchored to wall-clock target timestamp
   useEffect(() => {
     if (!timerRunning) return;
+    const endAt = Date.now() + timerRemainingRef.current * 1000;
     const id = window.setInterval(() => {
-      setTimerRemainingSecs((prev) => {
-        if (prev <= 1) {
-          setTimerRunning(false);
-          playTimerChime();
-          const tr = TRANSLATIONS[localeRef.current].timer;
-          enqueueNotification({
-            id: Date.now(),
-            appName: tr.title,
-            appKey: "timer",
-            appId: "timer",
-            title: tr.finishedTitle,
-            body: tr.finishedBody,
-            accentColor: [251, 146, 60],
-            arrivalMs: Date.now(),
-          });
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
+      const next = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+      if (next <= 0) {
+        window.clearInterval(id);
+        setTimerRemainingSecs(0);
+        setTimerRunning(false);
+        playTimerChime();
+        const tr = TRANSLATIONS[localeRef.current].timer;
+        enqueueNotification({
+          id: Date.now(),
+          appName: tr.title,
+          appKey: "timer",
+          appId: "timer",
+          title: tr.finishedTitle,
+          body: tr.finishedBody,
+          accentColor: [251, 146, 60],
+          arrivalMs: Date.now(),
+        });
+        return;
+      }
+      setTimerRemainingSecs((prev) => (prev === next ? prev : next));
+    }, 250);
     return () => window.clearInterval(id);
   }, [timerRunning, enqueueNotification]);
 
@@ -691,13 +743,15 @@ export const DynamicIsland: React.FC = () => {
     ) => {
       listen<T>(event, (e) => {
         if (!disposed) handler(e.payload);
-      }).then((unlisten) => {
-        if (disposed) {
-          unlisten();
-        } else {
-          unlisteners.push(unlisten);
-        }
-      });
+      })
+        .then((unlisten) => {
+          if (disposed) {
+            unlisten();
+          } else {
+            unlisteners.push(unlisten);
+          }
+        })
+        .catch(() => {});
     };
 
     const handleState = (next: MediaState) => {
@@ -836,6 +890,9 @@ export const DynamicIsland: React.FC = () => {
       setPortsOpen(false);
       setMtaOpen(false);
       setShelfOpen(true);
+      invoke<ShelfItem[]>("get_shelf_items")
+        .then((items) => setShelfItems(items))
+        .catch(() => {});
     });
     register<void>("open-mta", () => {
       setSettingsOpen(false);
@@ -989,6 +1046,9 @@ export const DynamicIsland: React.FC = () => {
   }
   if (mode === "idle" && hasRunningMiniTimer) {
     extraWidth += 76;
+  }
+  if (mode === "compact" && hasRunningMiniTimer) {
+    extraWidth += 66;
   }
   if ((mode === "idle" || mode === "compact") && hasPrivacyDot) {
     extraWidth += privacy.micActive && privacy.camActive ? 22 : 14;
@@ -1370,8 +1430,14 @@ export const DynamicIsland: React.FC = () => {
                     onStartDrag={(id) => {
                       invoke("shelf_start_drag", { id }).catch(() => {});
                     }}
+                    onOpenFile={(id) => {
+                      invoke("shelf_open_file", { id }).catch(() => {});
+                    }}
                     onSendQuickShare={(id) => {
                       invoke("shelf_send_quickshare", { id }).catch(() => {});
+                    }}
+                    onSendAllQuickShare={() => {
+                      invoke("shelf_send_all_quickshare").catch(() => {});
                     }}
                     onShareNearby={(id) => {
                       invoke("shelf_share_nearby", { id }).catch(() => {});
@@ -1426,12 +1492,9 @@ export const DynamicIsland: React.FC = () => {
                     targetShelfId={mtaTargetShelfId}
                     droppedFiles={mtaDroppedFiles}
                     onClearDropped={() => setMtaDroppedFiles(null)}
-                    onStartScan={() => {
-                      invoke("mta_start_scan").catch(() => {});
-                    }}
-                    onStopScan={() => {
-                      invoke("mta_stop_scan").catch(() => {});
-                    }}
+                    onStartScan={handleMtaStartScan}
+                    onRestartScan={handleMtaRestartScan}
+                    onStopScan={handleMtaStopScan}
                     onSendToDevice={(bleAddress) => {
                       if (mtaDroppedFiles && mtaDroppedFiles.paths.length > 0) {
                         invoke("mta_send_paths", {
@@ -1445,9 +1508,8 @@ export const DynamicIsland: React.FC = () => {
                         }).catch(() => {});
                       }
                     }}
-                    onCancelTransfer={() => {
-                      invoke("mta_cancel_transfer").catch(() => {});
-                    }}
+                    onCancelTransfer={handleMtaCancelTransfer}
+                    onDismissTransfer={handleMtaDismissTransfer}
                     onOpenShelf={() => {
                       setMtaOpen(false);
                       setShelfOpen(true);
@@ -1559,6 +1621,7 @@ export const DynamicIsland: React.FC = () => {
                     }}
                     onToggleRun={() => {
                       if (timerRemainingSecs <= 0) {
+                        timerRemainingRef.current = timerTotalSecs;
                         setTimerRemainingSecs(timerTotalSecs);
                       }
                       setTimerRunning((prev) => !prev);
@@ -1643,6 +1706,7 @@ export const DynamicIsland: React.FC = () => {
                 >
                   <SettingsPanel
                     locale={locale}
+                    platform={mtaCaps.platform}
                     theme={theme}
                     clockStyle={clockStyle}
                     uiFont={uiFont}
@@ -1840,6 +1904,9 @@ export const DynamicIsland: React.FC = () => {
                         setPortsOpen(false);
                         setMtaOpen(false);
                         setShelfOpen(true);
+                        invoke<ShelfItem[]>("get_shelf_items")
+                          .then((items) => setShelfItems(items))
+                          .catch(() => {});
                       }}
                       title={t.shelf.openTitle}
                     >
@@ -1858,6 +1925,7 @@ export const DynamicIsland: React.FC = () => {
                         setClipboardOpen(false);
                         setTimerOpen(false);
                         setShelfOpen(false);
+                        setMtaOpen(false);
                         setPortsOpen(true);
                         invoke<DevPortEntry[]>("get_dev_ports")
                           .then((p) => setDevPorts(p))
@@ -1880,6 +1948,7 @@ export const DynamicIsland: React.FC = () => {
                         setClipboardOpen(false);
                         setShelfOpen(false);
                         setPortsOpen(false);
+                        setMtaOpen(false);
                         setTimerOpen(true);
                       }}
                       title={t.timer.openTitle}
@@ -1896,6 +1965,7 @@ export const DynamicIsland: React.FC = () => {
                         setTimerOpen(false);
                         setShelfOpen(false);
                         setPortsOpen(false);
+                        setMtaOpen(false);
                         setClipboardOpen(true);
                       }}
                       title={`${t.clipboard.openTitle} (Alt+V)`}
@@ -1915,6 +1985,7 @@ export const DynamicIsland: React.FC = () => {
                         setTimerOpen(false);
                         setShelfOpen(false);
                         setPortsOpen(false);
+                        setMtaOpen(false);
                         setSettingsOpen(true);
                       }}
                       title={t.misc.openSettings}
@@ -1977,6 +2048,20 @@ export const DynamicIsland: React.FC = () => {
                     clockStyle={clockStyle}
                     mini
                   />
+                  {hasRunningMiniTimer && (
+                    <>
+                      <span className="compact-clock-divider" aria-hidden="true" />
+                      <span className="mini-timer-chip">
+                        <PixelCountdown
+                          seconds={timerRemainingSecs}
+                          colorPreset={clockColor}
+                          clockStyle={clockStyle}
+                          running={timerRunning}
+                          size="mini"
+                        />
+                      </span>
+                    </>
+                  )}
                   {renderPrivacyDots()}
                 </motion.div>
               )}
@@ -2119,6 +2204,9 @@ export const DynamicIsland: React.FC = () => {
                             setPortsOpen(false);
                             setMtaOpen(false);
                             setShelfOpen(true);
+                            invoke<ShelfItem[]>("get_shelf_items")
+                              .then((items) => setShelfItems(items))
+                              .catch(() => {});
                           }}
                           title={t.shelf.openTitle}
                         >
@@ -2136,6 +2224,7 @@ export const DynamicIsland: React.FC = () => {
                             setClipboardOpen(false);
                             setTimerOpen(false);
                             setShelfOpen(false);
+                            setMtaOpen(false);
                             setPortsOpen(true);
                             invoke<DevPortEntry[]>("get_dev_ports")
                               .then((p) => setDevPorts(p))
@@ -2157,6 +2246,7 @@ export const DynamicIsland: React.FC = () => {
                             setClipboardOpen(false);
                             setShelfOpen(false);
                             setPortsOpen(false);
+                            setMtaOpen(false);
                             setTimerOpen(true);
                           }}
                           title={t.timer.openTitle}
@@ -2172,6 +2262,7 @@ export const DynamicIsland: React.FC = () => {
                             setTimerOpen(false);
                             setShelfOpen(false);
                             setPortsOpen(false);
+                            setMtaOpen(false);
                             setClipboardOpen(true);
                           }}
                           title={`${t.clipboard.openTitle} (Alt+V)`}
@@ -2190,6 +2281,7 @@ export const DynamicIsland: React.FC = () => {
                             setTimerOpen(false);
                             setShelfOpen(false);
                             setPortsOpen(false);
+                            setMtaOpen(false);
                             setSettingsOpen(true);
                           }}
                           title={t.misc.openSettings}

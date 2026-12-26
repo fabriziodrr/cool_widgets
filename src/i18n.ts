@@ -40,6 +40,7 @@ export interface Translations {
     suppressWinBanners: string;
     autoHideFullscreen: string;
     autostart: string;
+    autostartFor: (platform: string) => string;
     closeTitle: string;
     tabGeneral: string;
     tabLiquidGlass: string;
@@ -178,8 +179,10 @@ export interface Translations {
     sendAndroidTitle: string;
     sendNearbyTitle: string;
     sendMtaTitle: string;
+    shareAllQuickShareTitle: string;
     shareAllNearbyTitle: string;
     shareAllMtaTitle: string;
+    openFileTitle: string;
     revealTitle: string;
     removeTitle: string;
     folderLabel: string;
@@ -191,7 +194,11 @@ export interface Translations {
     refreshTitle: string;
     empty: string;
     openBrowserTitle: (port: number) => string;
+    copyUrlTitle: (port: number) => string;
+    copiedUrl: string;
     killTitle: (name: string) => string;
+    confirmKill: string;
+    confirmKillTitle: (name: string) => string;
     killed: string;
   };
   mta: {
@@ -209,6 +216,7 @@ export interface Translations {
     clickToSend: (name: string) => string;
     send: string;
     cancel: string;
+    dismissStatusTitle: string;
   };
   misc: {
     now: string;
@@ -259,6 +267,12 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       suppressWinBanners: "Nascondi banner Windows",
       autoHideFullscreen: "Nascondi in Fullscreen",
       autostart: "Avvio con Windows",
+      autostartFor: (p) =>
+        p === "macos"
+          ? "Avvio con macOS"
+          : p === "linux"
+            ? "Avvio automatico"
+            : "Avvio con Windows",
       closeTitle: "Chiudi impostazioni (Esc)",
       tabGeneral: "Generale",
       tabLiquidGlass: "Liquid Glass",
@@ -398,8 +412,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       sendAndroidTitle: "Invia ad Android con Quick Share",
       sendNearbyTitle: "Condividi con PC Windows (Nearby Share)",
       sendMtaTitle: "Invia a Xiaomi / OPPO / vivo (MTA)",
+      shareAllQuickShareTitle: "Invia tutti ad Android (Quick Share)",
       shareAllNearbyTitle: "Condividi tutti i file con PC vicini",
       shareAllMtaTitle: "Invia tutti a Xiaomi / OPPO / vivo (MTA)",
+      openFileTitle: "Apri file",
       revealTitle: "Mostra nella cartella (RustyFiles / Esplora)",
       removeTitle: "Rimuovi dallo scaffale",
       folderLabel: "Cartella",
@@ -411,7 +427,11 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       refreshTitle: "Aggiorna porte",
       empty: "Nessun server locale attivo",
       openBrowserTitle: (p) => `Apri http://localhost:${p}`,
+      copyUrlTitle: (p) => `Copia http://localhost:${p}`,
+      copiedUrl: "Copiato",
       killTitle: (n) => `Termina processo (${n})`,
+      confirmKill: "Termina?",
+      confirmKillTitle: (n) => `Clicca di nuovo per terminare ${n}`,
       killed: "Arrestato",
     },
     mta: {
@@ -429,6 +449,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       clickToSend: (name) => `Invia a ${name} via Wi-Fi Direct`,
       send: "Invia",
       cancel: "Annulla",
+      dismissStatusTitle: "Chiudi stato trasferimento",
     },
     misc: {
       now: "ora",
@@ -478,6 +499,12 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       suppressWinBanners: "Hide Windows popups",
       autoHideFullscreen: "Hide in Fullscreen",
       autostart: "Start with Windows",
+      autostartFor: (p) =>
+        p === "macos"
+          ? "Start with macOS"
+          : p === "linux"
+            ? "Start at login"
+            : "Start with Windows",
       closeTitle: "Close settings (Esc)",
       tabGeneral: "General",
       tabLiquidGlass: "Liquid Glass",
@@ -617,8 +644,10 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       sendAndroidTitle: "Send to Android via Quick Share",
       sendNearbyTitle: "Share to nearby Windows PC (Nearby Share)",
       sendMtaTitle: "Send to Xiaomi / OPPO / vivo (MTA)",
+      shareAllQuickShareTitle: "Send all to Android (Quick Share)",
       shareAllNearbyTitle: "Share all files to nearby PC",
       shareAllMtaTitle: "Send all to Xiaomi / OPPO / vivo (MTA)",
+      openFileTitle: "Open file",
       revealTitle: "Show in folder (RustyFiles / Explorer)",
       removeTitle: "Remove from shelf",
       folderLabel: "Folder",
@@ -630,7 +659,11 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       refreshTitle: "Refresh ports",
       empty: "No local dev servers running",
       openBrowserTitle: (p) => `Open http://localhost:${p}`,
+      copyUrlTitle: (p) => `Copy http://localhost:${p}`,
+      copiedUrl: "Copied",
       killTitle: (n) => `Stop process (${n})`,
+      confirmKill: "Stop?",
+      confirmKillTitle: (n) => `Click again to stop ${n}`,
       killed: "Stopped",
     },
     mta: {
@@ -648,6 +681,7 @@ export const TRANSLATIONS: Record<AppLocale, Translations> = {
       clickToSend: (name) => `Send to ${name} via Wi-Fi Direct`,
       send: "Send",
       cancel: "Cancel",
+      dismissStatusTitle: "Dismiss transfer status",
     },
     misc: {
       now: "now",
