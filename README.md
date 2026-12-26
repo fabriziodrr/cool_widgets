@@ -39,10 +39,10 @@ Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, na
   - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Clock Color**, **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
 - **Chinese ROM Phone Sharing (Mutual Transmission Alliance / MTA)**
   - Native Windows 11 **BLE Active Discovery** (`0x3331` / `0x01XX` / `0xFFFF`) + **BLE GATT (`0x9955`)** + **ECDH P-256 / AES-256-CTR** + **Wi-Fi Direct Autonomous Group Owner** + embedded **HTTP/WebSocket** transfer server for **Xiaomi (HyperOS/MIUI), OPPO (ColorOS), vivo (OriginOS), OnePlus, Realme, Honor, Meizu, and ZTE**.
-- **3-Zone Drop Bar: Quick Share (Android), Nearby PC / AirDrop & File Shelf (`📦`)**
-  - Drag any file(s) onto the pill to reveal three side-by-side drop zones: **Android Quick Share** (left), **Windows Nearby Sharing / macOS AirDrop / Linux LocalSend** (center), or **File Shelf** (right).
+- **4-Zone Drop Bar: Quick Share (Android), Mi/OPPO/vivo (MTA), Nearby PC / AirDrop & File Shelf (`📦`)**
+  - Drag any file(s) onto the pill to reveal four side-by-side drop zones: **Android Quick Share**, **Mi / OPPO / vivo (MTA)**, **Windows Nearby Sharing / macOS AirDrop / Linux LocalSend**, or **File Shelf**.
   - Native Windows 11 Share Sheet via WinRT `IDataTransferManagerInterop` (`ShowShareUIForWindow`), macOS AirDrop via `NSSharingService`, and Linux LocalSend/rquickshare/Warpinator.
-  - Native OLE drag-out (`SHDoDragDrop`) and `CF_HDROP` copy from File Shelf directly into **RustyFiles**, File Explorer, Discord, Mail, or Desktop.
+  - Native OLE drag-out (`SHDoDragDrop`), direct open/reveal, and `CF_HDROP` copy from File Shelf directly into **RustyFiles**, File Explorer, Discord, Mail, or Desktop.
 - **Real WebGL2 Liquid Glass + 7 Clock Styles & 7 UI Fonts**
   - Real-time physical refraction powered by `bilalgursen/liquid-glass` with live desktop backdrop capture (`WDA_EXCLUDEFROMCAPTURE`) and 35+ optical controls in Settings, plus matte **Solid** theme.
   - 7 clock styles (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), 7 UI text fonts, 6 OLED palettes, and a live sticky preview inside Settings.
@@ -68,25 +68,26 @@ Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, na
 ```mermaid
 flowchart LR
     subgraph Rust["Rust Backend (src-tauri)"]
-        W["window.rs<br/>Win32 Overlay · Click-Through<br/>Fullscreen Detect · Drag & Snap"]
-        M["media.rs<br/>WinRT GSMTC · Artwork<br/>Dominant RGB Extraction"]
-        A["audio.rs<br/>WASAPI Loopback<br/>5-Band Goertzel Analyzer"]
-        N["notifications.rs<br/>SQLite WPN Reader<br/>Toast XML & Icon Parser"]
-        Q["quickshare.rs<br/>Google Quick Share<br/>Context-Menu Launcher"]
+        W["window.rs & backdrop.rs<br/>Overlay · Click-Through · Fullscreen<br/>Drag & Snap · Desktop Capture"]
+        M["media.rs & audio.rs<br/>GSMTC / MPRIS / AppleScript<br/>WASAPI 5-Band Goertzel"]
+        N["notifications.rs & hardware.rs<br/>SQLite WPN · Toast Suppressor<br/>Volume OSD · Mic/Cam Privacy"]
+        S["quickshare.rs · nearby.rs · mta.rs · shelf.rs<br/>Quick Share · WinRT Share / AirDrop<br/>MTA BLE+Wi-Fi Direct · File Shelf"]
+        T["clipboard.rs · devports.rs · system.rs<br/>Clipboard History · Local TCP Ports<br/>Single-Instance · Hotkeys · Autostart"]
     end
 
-    subgraph UI["React + Framer Motion Frontend (src)"]
-        D["DynamicIsland.tsx<br/>Spring Physics · Modes<br/>Glass & Solid Themes"]
-        V["AudioVisualizer.tsx"]
-        I["AppIcon.tsx"]
-        C["MediaControls.tsx"]
+    subgraph UI["React + Framer Motion + WebGL2 Frontend (src)"]
+        D["DynamicIsland.tsx<br/>State Machine · Spring Morphing<br/>Glass & Solid Themes · i18n"]
+        G["liquid-glass/<br/>WebGL2 Refraction Shader Engine"]
+        P["Panels<br/>Settings · MTA · Shelf · Ports<br/>Clipboard · Pomodoro · PixelClock"]
     end
 
-    M -- "media-state" --> D
-    A -- "audio-levels (30fps)" --> V
-    N -- "app-notification" --> D
-    Q -- "quickshare-drag" --> D
-    W -- "fullscreen / position / cursor" --> D
+    M -- "media-state / audio-levels" --> D
+    N -- "app-notification / volume / privacy" --> D
+    S -- "quickshare-drag / shelf / mta-*" --> D
+    T -- "clipboard-history / dev-ports" --> D
+    W -- "fullscreen / position / backdrop" --> D
+    D <--> G
+    D <--> P
     D -- "Tauri invoke commands" --> Rust
 ```
 
@@ -96,16 +97,28 @@ flowchart LR
 
 ```text
 cool_widgets/
+├── .github/workflows/
+│   ├── ci.yml                        # Cross-platform typecheck, build & Rust tests
+│   └── release.yml                   # Windows, macOS & Linux release builds
 ├── src/
 │   ├── App.tsx
 │   ├── main.tsx
-│   ├── styles.css                    # Frosted Glass & Solid themes + animations
-│   ├── types/media.ts                # Shared TypeScript interfaces
+│   ├── i18n.ts                       # Full IT/EN translations
+│   ├── styles.css                    # Liquid Glass & Solid themes + animations
+│   ├── types/media.ts                # Shared TypeScript interfaces & presets
 │   └── components/
 │       ├── DynamicIsland.tsx         # Core state machine & spring morphing pill
+│       ├── SettingsPanel.tsx         # General + 35+ WebGL2 Liquid Glass controls
+│       ├── MtaSharePanel.tsx         # Xiaomi / OPPO / vivo MTA BLE + Wi-Fi Direct UI
+│       ├── ShelfPanel.tsx            # File Shelf (drag-out, copy, open, share)
+│       ├── ClipboardPanel.tsx        # Raycast-style clipboard history + search
+│       ├── DevPortsPanel.tsx         # Local TCP server monitor (open, copy URL, stop)
+│       ├── PomodoroPanel.tsx         # Focus timer with presets & countdown
+│       ├── PixelClock.tsx            # 7 clock styles, 6 OLED palettes & countdown
 │       ├── AudioVisualizer.tsx       # 5-band live equalizer bars
 │       ├── MediaControls.tsx         # Play/Pause/Prev/Next controls
-│       └── AppIcon.tsx               # Dedicated SVG app brand icons
+│       ├── AppIcon.tsx               # Dedicated SVG app brand icons
+│       └── liquid-glass/             # WebGL2 physical refraction shader engine
 └── src-tauri/
     ├── Cargo.toml
     ├── tauri.conf.json               # Transparent borderless window config
@@ -113,12 +126,20 @@ cool_widgets/
     ├── patches/tauri-winres/         # Local fix for apostrophes in Windows paths
     └── src/
         ├── main.rs
-        ├── lib.rs                    # Commands, DragDrop events & System Tray
-        ├── window.rs                 # Win32 overlay, click-through & drag-snap
-        ├── media.rs                  # Windows GSMTC Spotify/media integration
+        ├── lib.rs                    # Tauri commands, 4-zone DragDrop & localized Tray
+        ├── window.rs                 # Overlay, click-through, fullscreen & drag-snap
+        ├── backdrop.rs               # Live desktop / wallpaper capture for Liquid Glass
+        ├── media.rs                  # Windows GSMTC, macOS AppleScript & Linux MPRIS
         ├── audio.rs                  # WASAPI loopback live audio visualizer
-        ├── notifications.rs          # Windows Toast notification listener
-        └── quickshare.rs             # Google Quick Share for Android launcher
+        ├── hardware.rs               # Volume OSD & Mic/Camera privacy indicators
+        ├── notifications.rs          # Windows Toast listener & multi-locale suppressor
+        ├── clipboard.rs              # Clipboard watcher (with password-manager privacy)
+        ├── devports.rs               # Local TCP dev server scanner & process control
+        ├── shelf.rs                  # File Shelf, RustyFiles integration & OLE drag-out
+        ├── quickshare.rs             # Google Quick Share for Android launcher
+        ├── nearby.rs                 # Windows Nearby Share / macOS AirDrop / Linux LocalSend
+        ├── mta.rs                    # MTA BLE GATT + ECDH P-256 + Wi-Fi Direct engine
+        └── system.rs                 # Single-instance guard, global hotkeys & autostart
 ```
 
 ---
@@ -171,7 +192,7 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 | **Start Spotify / change track** | Pill pops open with cover art, title, artist, and live audio bars |
 | **Hover over pill** | Expands into the interactive card (seek bar, controls, theme & position switches) |
 | **Drag pill horizontally** | Snaps smoothly to **Left**, **Center**, or **Right** along the top edge |
-| **Drag file(s) onto pill** | Opens **Quick Share** directly on the Android send screen |
+| **Drag file(s) onto pill** | Opens the **4-Zone Drop Bar** (Quick Share, Mi/OPPO MTA, Nearby PC / AirDrop, File Shelf) |
 | **Right-click System Tray icon** | Switch Glass/Solid theme, change position, test notifications, toggle fullscreen auto-hide |
 
 ---
@@ -194,7 +215,7 @@ The compiled executable and installer will be output in `src-tauri/target/releas
 - [x] Dev Ports Monitor (`localhost` live server list with 1-click open & kill)
 - [x] WebGL2 Liquid Glass shader engine with full optical settings + 7 clock styles & 7 UI fonts
 - [x] RustyFiles integration (reveal, open, OLE drag-out, DesktopCover support)
-- [x] Native Windows Nearby Sharing (WinRT Share Sheet) & 3-zone Drop Bar
+- [x] Native Windows Nearby Sharing (WinRT Share Sheet) & 4-zone Drop Bar
 - [x] Cross-platform native backends & CI builds for macOS & Linux
 - [x] Chinese ROM phone sharing (Xiaomi / OPPO / vivo / OnePlus / Realme Mutual Transmission Alliance — BLE GATT + ECDH P-256 + Wi-Fi Direct)
 - [x] Single-instance guard & clean in-place NSIS upgrades
