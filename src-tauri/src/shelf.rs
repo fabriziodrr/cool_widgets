@@ -1,15 +1,22 @@
 use serde::{Deserialize, Serialize};
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 use std::time::{SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
+use tauri::Manager;
+use tauri::{AppHandle, Emitter};
 
 const MAX_SHELF_ITEMS: usize = 20;
+#[cfg(windows)]
 const CF_HDROP: u32 = 15;
+#[cfg(windows)]
 const DROPEFFECT_COPY_VAL: u32 = 1;
+#[cfg(windows)]
 const DROPEFFECT_LINK_VAL: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,7 +45,25 @@ impl FileShelfState {
     }
 
     pub fn get_items(&self) -> Vec<ShelfItem> {
-        self.items.lock().map(|g| g.clone()).unwrap_or_default()
+        let Ok(mut guard) = self.items.lock() else {
+            return Vec::new();
+        };
+        // Prune files/folders that no longer exist on disk
+        guard.retain(|i| PathBuf::from(&i.path).exists());
+        guard.clone()
+    }
+
+    pub fn get_valid_paths(&self) -> Vec<PathBuf> {
+        self.items
+            .lock()
+            .ok()
+            .map(|g| {
+                g.iter()
+                    .map(|i| PathBuf::from(&i.path))
+                    .filter(|p| p.exists())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn add_paths(&self, app: &AppHandle, paths: &[PathBuf]) -> usize {
@@ -515,10 +540,39 @@ fn write_files_hdrop_clipboard(owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool
 
 #[cfg(target_os = "macos")]
 fn write_files_hdrop_clipboard(_owner_hwnd_raw: isize, paths: &[PathBuf]) -> bool {
+    if paths.is_empty() {
+        return false;
+    }
+
+    // Use JXA (JavaScript for Automation) + NSPasteboard to copy ALL file URLs (not just the first)
+    let jxa = r#"
+ObjC.import('AppKit');
+function run(argv) {
+  var pb = $.NSPasteboard.generalPasteboard;
+  pb.clearContents();
+  var urls = $.NSMutableArray.alloc.init;
+  for (var i = 0; i < argv.length; i++) {
+    urls.addObject($.NSURL.fileURLWithPath(argv[i]));
+  }
+  return pb.writeObjects(urls) ? "1" : "0";
+}
+"#;
+    let mut cmd = std::process::Command::new("osascript");
+    cmd.args(["-l", "JavaScript", "-e", jxa]);
+    for p in paths {
+        cmd.arg(p);
+    }
+    if let Ok(out) = cmd.output() {
+        if out.status.success() && String::from_utf8_lossy(&out.stdout).trim() == "1" {
+            return true;
+        }
+    }
+
+    // Fallback for single file via classic AppleScript
     let Some(first) = paths.first() else {
         return false;
     };
-    let escaped = first.to_string_lossy().replace('"', "\\\"");
+    let escaped = first.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
     let script = format!("set the clipboard to (POSIX file \"{}\")", escaped);
     std::process::Command::new("osascript")
         .args(["-e", &script])
