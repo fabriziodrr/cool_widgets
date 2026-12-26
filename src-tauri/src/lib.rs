@@ -50,16 +50,87 @@ struct NotificationSettingsState {
     suppress_native_banners: Arc<std::sync::atomic::AtomicBool>,
 }
 
+struct LocaleState {
+    is_en: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl LocaleState {
+    fn is_en(&self) -> bool {
+        self.is_en.load(Ordering::Relaxed)
+    }
+}
+
 struct TrayMenuState {
+    shelf_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    mta_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    ports_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    timer_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    clipboard_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    settings_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    toggle_item: Mutex<Option<MenuItem<tauri::Wry>>>,
     glass_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     solid_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pos_left_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pos_center_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     pos_right_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
     autohide_item: Mutex<Option<CheckMenuItem<tauri::Wry>>>,
+    test_notif_item: Mutex<Option<MenuItem<tauri::Wry>>>,
+    quit_item: Mutex<Option<MenuItem<tauri::Wry>>>,
 }
 
 impl TrayMenuState {
+    fn set_menu_text(slot: &Mutex<Option<MenuItem<tauri::Wry>>>, text: &str) {
+        if let Ok(g) = slot.lock() {
+            if let Some(ref item) = *g {
+                let _ = item.set_text(text);
+            }
+        }
+    }
+
+    fn set_check_text(slot: &Mutex<Option<CheckMenuItem<tauri::Wry>>>, text: &str) {
+        if let Ok(g) = slot.lock() {
+            if let Some(ref item) = *g {
+                let _ = item.set_text(text);
+            }
+        }
+    }
+
+    fn apply_locale(&self, is_en: bool) {
+        if is_en {
+            Self::set_menu_text(&self.shelf_item, "File Shelf");
+            Self::set_menu_text(&self.mta_item, "Mi / OPPO / vivo Share (MTA)");
+            Self::set_menu_text(&self.ports_item, "Dev Ports");
+            Self::set_menu_text(&self.timer_item, "Timer / Pomodoro");
+            Self::set_menu_text(&self.clipboard_item, "Clipboard History (Alt+V)");
+            Self::set_menu_text(&self.settings_item, "Settings");
+            Self::set_menu_text(&self.toggle_item, "Show / Hide Island");
+            Self::set_check_text(&self.glass_item, "Theme: Glass");
+            Self::set_check_text(&self.solid_item, "Theme: Solid (Black)");
+            Self::set_check_text(&self.pos_left_item, "Position: Left");
+            Self::set_check_text(&self.pos_center_item, "Position: Center");
+            Self::set_check_text(&self.pos_right_item, "Position: Right");
+            Self::set_check_text(&self.autohide_item, "Hide in Fullscreen");
+            Self::set_menu_text(&self.test_notif_item, "Test notification");
+            Self::set_menu_text(&self.quit_item, "Quit");
+        } else {
+            Self::set_menu_text(&self.shelf_item, "Scaffale file");
+            Self::set_menu_text(&self.mta_item, "Mi / OPPO / vivo Share (MTA)");
+            Self::set_menu_text(&self.ports_item, "Dev Ports");
+            Self::set_menu_text(&self.timer_item, "Timer / Pomodoro");
+            Self::set_menu_text(&self.clipboard_item, "Cronologia appunti (Alt+V)");
+            Self::set_menu_text(&self.settings_item, "Impostazioni");
+            Self::set_menu_text(&self.toggle_item, "Mostra / Nascondi Island");
+            Self::set_check_text(&self.glass_item, "Tema: Glass (Vetro)");
+            Self::set_check_text(&self.solid_item, "Tema: Solido (Nero)");
+            Self::set_check_text(&self.pos_left_item, "Posizione: Sinistra");
+            Self::set_check_text(&self.pos_center_item, "Posizione: Centro");
+            Self::set_check_text(&self.pos_right_item, "Posizione: Destra");
+            Self::set_check_text(&self.autohide_item, "Nascondi in Fullscreen");
+            Self::set_menu_text(&self.test_notif_item, "Test notifica");
+            Self::set_menu_text(&self.quit_item, "Esci");
+        }
+    }
+
     fn sync_position_checks(&self, pos: IslandPosition) {
         if let Ok(g) = self.pos_left_item.lock() {
             if let Some(ref item) = *g {
@@ -193,8 +264,19 @@ fn set_suppress_windows_banners(state: State<'_, NotificationSettingsState>, ena
 }
 
 #[tauri::command]
-fn trigger_test_notification(app: AppHandle) {
-    notifications::emit_test_notification(app);
+fn set_app_locale(
+    locale_state: State<'_, LocaleState>,
+    tray: State<'_, Arc<TrayMenuState>>,
+    locale: String,
+) {
+    let is_en = locale.eq_ignore_ascii_case("en");
+    locale_state.is_en.store(is_en, Ordering::Relaxed);
+    tray.apply_locale(is_en);
+}
+
+#[tauri::command]
+fn trigger_test_notification(app: AppHandle, locale: State<'_, LocaleState>) {
+    notifications::emit_test_notification(app, locale.is_en());
 }
 
 #[tauri::command]
@@ -277,24 +359,133 @@ fn shelf_reveal_file(state: State<'_, Arc<FileShelfState>>, id: u64) {
 }
 
 #[tauri::command]
-fn shelf_send_quickshare(state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
-    if let Some(p) = state.get_path(id) {
-        let res = quickshare::send_files(&[p]);
-        return res.ok;
+fn shelf_send_quickshare(
+    app: AppHandle,
+    state: State<'_, Arc<FileShelfState>>,
+    locale: State<'_, LocaleState>,
+    id: u64,
+) -> bool {
+    let Some(p) = state.get_path(id) else {
+        return false;
+    };
+    if !p.exists() {
+        return false;
     }
-    false
+    let name = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let is_en = locale.is_en();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = handle.emit(
+            "quickshare-drag",
+            FileDropPayload {
+                state: "sending".into(),
+                target: "quickshare".into(),
+                count: 1,
+                names: vec![name.clone()],
+                message: Some(if is_en {
+                    "Opening Quick Share...".into()
+                } else {
+                    "Apertura Quick Share...".into()
+                }),
+                installed: true,
+            },
+        );
+        let res = quickshare::send_files(&[p], is_en);
+        let _ = handle.emit(
+            "quickshare-drag",
+            FileDropPayload {
+                state: if res.ok {
+                    "sent".into()
+                } else {
+                    "error".into()
+                },
+                target: "quickshare".into(),
+                count: res.file_count,
+                names: vec![name],
+                message: Some(res.message),
+                installed: res.installed,
+            },
+        );
+    });
+    true
 }
 
 #[tauri::command]
-fn shelf_share_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id: u64) -> bool {
+fn shelf_send_all_quickshare(
+    app: AppHandle,
+    state: State<'_, Arc<FileShelfState>>,
+    locale: State<'_, LocaleState>,
+) -> bool {
+    let paths = state.get_valid_paths();
+    if paths.is_empty() {
+        return false;
+    }
+    let count = paths.len();
+    let names: Vec<String> = paths
+        .iter()
+        .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+        .take(3)
+        .collect();
+    let is_en = locale.is_en();
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        let _ = handle.emit(
+            "quickshare-drag",
+            FileDropPayload {
+                state: "sending".into(),
+                target: "quickshare".into(),
+                count,
+                names: names.clone(),
+                message: Some(if is_en {
+                    "Opening Quick Share...".into()
+                } else {
+                    "Apertura Quick Share...".into()
+                }),
+                installed: true,
+            },
+        );
+        let res = quickshare::send_files(&paths, is_en);
+        let _ = handle.emit(
+            "quickshare-drag",
+            FileDropPayload {
+                state: if res.ok {
+                    "sent".into()
+                } else {
+                    "error".into()
+                },
+                target: "quickshare".into(),
+                count: res.file_count,
+                names,
+                message: Some(res.message),
+                installed: res.installed,
+            },
+        );
+    });
+    true
+}
+
+#[tauri::command]
+fn shelf_share_nearby(
+    app: AppHandle,
+    state: State<'_, Arc<FileShelfState>>,
+    locale: State<'_, LocaleState>,
+    id: u64,
+) -> bool {
     if let Some(p) = state.get_path(id) {
+        if !p.exists() {
+            return false;
+        }
         let handle = app.clone();
+        let is_en = locale.is_en();
         let name = p
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         std::thread::spawn(move || {
-            let res = nearby::share_files_native(&handle, &[p]);
+            let res = nearby::share_files_native(&handle, &[p], is_en);
             if !res.ok {
                 let _ = handle.emit(
                     "quickshare-drag",
@@ -315,20 +506,20 @@ fn shelf_share_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>, id:
 }
 
 #[tauri::command]
-fn shelf_share_all_nearby(app: AppHandle, state: State<'_, Arc<FileShelfState>>) -> bool {
-    let paths: Vec<std::path::PathBuf> = state
-        .get_items()
-        .into_iter()
-        .map(|i| std::path::PathBuf::from(i.path))
-        .filter(|p| p.exists())
-        .collect();
+fn shelf_share_all_nearby(
+    app: AppHandle,
+    state: State<'_, Arc<FileShelfState>>,
+    locale: State<'_, LocaleState>,
+) -> bool {
+    let paths = state.get_valid_paths();
     if paths.is_empty() {
         return false;
     }
     let count = paths.len();
+    let is_en = locale.is_en();
     let handle = app.clone();
     std::thread::spawn(move || {
-        let res = nearby::share_files_native(&handle, &paths);
+        let res = nearby::share_files_native(&handle, &paths, is_en);
         if !res.ok {
             let _ = handle.emit(
                 "quickshare-drag",
@@ -420,13 +611,21 @@ fn set_autostart_enabled(enabled: bool) -> bool {
 
 // --- Mutual Transmission Alliance (Chinese ROM Share: Xiaomi / OPPO / vivo / OnePlus / Realme) ---
 #[tauri::command]
-fn mta_get_capabilities(state: State<'_, Arc<MtaState>>) -> MtaCapabilities {
-    state.capabilities()
+fn mta_get_capabilities(
+    state: State<'_, Arc<MtaState>>,
+    locale: State<'_, LocaleState>,
+) -> MtaCapabilities {
+    state.capabilities(locale.is_en())
 }
 
 #[tauri::command]
 fn mta_start_scan(app: AppHandle, state: State<'_, Arc<MtaState>>) -> bool {
     mta::start_scan(app, Arc::clone(&state))
+}
+
+#[tauri::command]
+fn mta_restart_scan(app: AppHandle, state: State<'_, Arc<MtaState>>) -> bool {
+    mta::restart_scan(app, Arc::clone(&state))
 }
 
 #[tauri::command]
@@ -449,30 +648,30 @@ fn mta_send_shelf(
     app: AppHandle,
     mta_state: State<'_, Arc<MtaState>>,
     shelf_state: State<'_, Arc<FileShelfState>>,
+    locale: State<'_, LocaleState>,
     ble_address: u64,
     shelf_id: Option<u64>,
 ) -> bool {
     let paths: Vec<std::path::PathBuf> = if let Some(id) = shelf_id {
-        shelf_state.get_path(id).into_iter().collect()
-    } else {
         shelf_state
-            .get_items()
+            .get_path(id)
             .into_iter()
-            .map(|i| std::path::PathBuf::from(i.path))
             .filter(|p| p.exists())
             .collect()
+    } else {
+        shelf_state.get_valid_paths()
     };
     if paths.is_empty() {
         return false;
     }
-    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, paths);
-    true
+    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, paths, locale.is_en())
 }
 
 #[tauri::command]
 fn mta_send_paths(
     app: AppHandle,
     mta_state: State<'_, Arc<MtaState>>,
+    locale: State<'_, LocaleState>,
     ble_address: u64,
     paths: Vec<String>,
 ) -> bool {
@@ -484,13 +683,21 @@ fn mta_send_paths(
     if valid.is_empty() {
         return false;
     }
-    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, valid);
-    true
+    mta::send_files_to_device(app, Arc::clone(&mta_state), ble_address, valid, locale.is_en())
 }
 
 #[tauri::command]
-fn mta_cancel_transfer(app: AppHandle, state: State<'_, Arc<MtaState>>) {
-    state.cancel_transfer(&app);
+fn mta_cancel_transfer(
+    app: AppHandle,
+    state: State<'_, Arc<MtaState>>,
+    locale: State<'_, LocaleState>,
+) {
+    state.cancel_transfer(&app, locale.is_en());
+}
+
+#[tauri::command]
+fn mta_reset_transfer(app: AppHandle, state: State<'_, Arc<MtaState>>) -> bool {
+    state.reset_transfer(&app)
 }
 
 fn resolve_drop_target(
@@ -528,7 +735,12 @@ pub fn run() {
 
             let handle = app.handle().clone();
 
-            // 1. Setup overlay window position, styles & Dual Drop Zone (Quick Share | File Shelf)
+            let is_en_flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            app.manage(LocaleState {
+                is_en: Arc::clone(&is_en_flag),
+            });
+
+            // 1. Setup overlay window position, styles & 4-Zone Drop Bar
             let overlay_state = Arc::new(WindowOverlayState::new());
             app.manage(Arc::clone(&overlay_state));
 
@@ -545,9 +757,11 @@ pub fn run() {
                 let drag_handle = handle.clone();
                 let drag_overlay = Arc::clone(&overlay_state);
                 let drag_shelf = Arc::clone(&shelf_state);
+                let drag_locale = Arc::clone(&is_en_flag);
                 let drag_win = island.clone();
-                let drag_meta: Arc<Mutex<(usize, Vec<String>, String)>> =
-                    Arc::new(Mutex::new((0, Vec::new(), "quickshare".into())));
+                // (count, names, target, quickshare_installed_cached)
+                let drag_meta: Arc<Mutex<(usize, Vec<String>, String, bool)>> =
+                    Arc::new(Mutex::new((0, Vec::new(), "quickshare".into(), true)));
 
                 island.on_window_event(move |event| {
                     if let WindowEvent::DragDrop(dd) = event {
@@ -566,8 +780,9 @@ pub fn run() {
                                     .collect();
                                 let cur_pos = *drag_overlay.position.lock().unwrap();
                                 let target = resolve_drop_target(&drag_win, cur_pos, position.x);
+                                let qs_installed = quickshare::find_quick_share_exe().is_some();
                                 if let Ok(mut m) = drag_meta.lock() {
-                                    *m = (paths.len(), names.clone(), target.into());
+                                    *m = (paths.len(), names.clone(), target.into(), qs_installed);
                                 }
                                 let _ = drag_handle.emit(
                                     "quickshare-drag",
@@ -577,7 +792,7 @@ pub fn run() {
                                         count: paths.len(),
                                         names,
                                         message: None,
-                                        installed: quickshare::find_quick_share_exe().is_some(),
+                                        installed: qs_installed,
                                     },
                                 );
                             }
@@ -585,12 +800,12 @@ pub fn run() {
                                 let cur_pos = *drag_overlay.position.lock().unwrap();
                                 let target = resolve_drop_target(&drag_win, cur_pos, position.x);
                                 let mut changed = false;
-                                let mut snapshot = (0usize, Vec::new());
+                                let mut snapshot = (0usize, Vec::new(), true);
                                 if let Ok(mut m) = drag_meta.lock() {
                                     if m.2 != target {
                                         m.2 = target.into();
                                         changed = true;
-                                        snapshot = (m.0, m.1.clone());
+                                        snapshot = (m.0, m.1.clone(), m.3);
                                     }
                                 }
                                 if changed {
@@ -602,7 +817,7 @@ pub fn run() {
                                             count: snapshot.0,
                                             names: snapshot.1,
                                             message: None,
-                                            installed: quickshare::find_quick_share_exe().is_some(),
+                                            installed: snapshot.2,
                                         },
                                     );
                                 }
@@ -635,6 +850,7 @@ pub fn run() {
                                     .collect();
                                 let count = dropped.len();
                                 let emit_handle = drag_handle.clone();
+                                let is_en = drag_locale.load(Ordering::Relaxed);
 
                                 if target == "shelf" {
                                     let added = drag_shelf.add_paths(&emit_handle, &dropped);
@@ -690,13 +906,21 @@ pub fn run() {
                                             target: "nearby".into(),
                                             count,
                                             names: names.clone(),
-                                            message: Some("Apertura Condivisione...".into()),
+                                            message: Some(if is_en {
+                                                "Opening Share...".into()
+                                            } else {
+                                                "Apertura Condivisione...".into()
+                                            }),
                                             installed: true,
                                         },
                                     );
 
                                     std::thread::spawn(move || {
-                                        let res = nearby::share_files_native(&emit_handle, &dropped);
+                                        let res = nearby::share_files_native(
+                                            &emit_handle,
+                                            &dropped,
+                                            is_en,
+                                        );
                                         let _ = emit_handle.emit(
                                             "quickshare-drag",
                                             FileDropPayload {
@@ -721,13 +945,17 @@ pub fn run() {
                                             target: "quickshare".into(),
                                             count,
                                             names: names.clone(),
-                                            message: Some("Apertura Quick Share...".into()),
+                                            message: Some(if is_en {
+                                                "Opening Quick Share...".into()
+                                            } else {
+                                                "Apertura Quick Share...".into()
+                                            }),
                                             installed: true,
                                         },
                                     );
 
                                     std::thread::spawn(move || {
-                                        let res = quickshare::send_files(&dropped);
+                                        let res = quickshare::send_files(&dropped, is_en);
                                         let _ = emit_handle.emit(
                                             "quickshare-drag",
                                             FileDropPayload {
@@ -873,12 +1101,21 @@ pub fn run() {
             let quit_item = MenuItem::with_id(app, "quit", "Esci", true, None::<&str>)?;
 
             let tray_state = Arc::new(TrayMenuState {
+                shelf_item: Mutex::new(Some(shelf_item.clone())),
+                mta_item: Mutex::new(Some(mta_item.clone())),
+                ports_item: Mutex::new(Some(ports_item.clone())),
+                timer_item: Mutex::new(Some(timer_item.clone())),
+                clipboard_item: Mutex::new(Some(clipboard_item.clone())),
+                settings_item: Mutex::new(Some(settings_item.clone())),
+                toggle_item: Mutex::new(Some(toggle_item.clone())),
                 glass_item: Mutex::new(Some(theme_glass_item.clone())),
                 solid_item: Mutex::new(Some(theme_solid_item.clone())),
                 pos_left_item: Mutex::new(Some(pos_left_item.clone())),
                 pos_center_item: Mutex::new(Some(pos_center_item.clone())),
                 pos_right_item: Mutex::new(Some(pos_right_item.clone())),
                 autohide_item: Mutex::new(Some(autohide_item.clone())),
+                test_notif_item: Mutex::new(Some(test_notif_item.clone())),
+                quit_item: Mutex::new(Some(quit_item.clone())),
             });
             app.manage(Arc::clone(&tray_state));
 
@@ -909,6 +1146,7 @@ pub fn run() {
 
             let tray_overlay = Arc::clone(&overlay_state);
             let tray_state_cb = Arc::clone(&tray_state);
+            let tray_locale = Arc::clone(&is_en_flag);
             let glass_ref = theme_glass_item.clone();
             let solid_ref = theme_solid_item.clone();
 
@@ -984,7 +1222,10 @@ pub fn run() {
                         let _ = app.emit("autohide-changed", next);
                     }
                     "test_notif" => {
-                        notifications::emit_test_notification(app.clone());
+                        notifications::emit_test_notification(
+                            app.clone(),
+                            tray_locale.load(Ordering::Relaxed),
+                        );
                     }
                     "quit" => {
                         app.exit(0);
@@ -1012,6 +1253,7 @@ pub fn run() {
             set_island_position,
             set_auto_hide_fullscreen,
             set_suppress_windows_banners,
+            set_app_locale,
             trigger_test_notification,
             open_notification_app,
             begin_pill_drag,
@@ -1026,6 +1268,7 @@ pub fn run() {
             shelf_open_file,
             shelf_reveal_file,
             shelf_send_quickshare,
+            shelf_send_all_quickshare,
             shelf_share_nearby,
             shelf_share_all_nearby,
             shelf_remove_item,
@@ -1041,12 +1284,14 @@ pub fn run() {
             set_autostart_enabled,
             mta_get_capabilities,
             mta_start_scan,
+            mta_restart_scan,
             mta_stop_scan,
             mta_get_devices,
             mta_get_transfer_state,
             mta_send_shelf,
             mta_send_paths,
-            mta_cancel_transfer
+            mta_cancel_transfer,
+            mta_reset_transfer
         ])
         .run(tauri::generate_context!())
         .expect("error while running Cool Widgets");

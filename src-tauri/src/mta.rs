@@ -3,10 +3,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(windows)]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 /// Mutual Transmission Alliance (MTA — Xiaomi HyperOS/MIUI, OPPO ColorOS, vivo OriginOS,
@@ -75,6 +77,8 @@ pub struct MtaCapabilities {
 
 pub struct MtaState {
     pub scanning: Arc<AtomicBool>,
+    pub scan_gen: Arc<AtomicU64>,
+    pub transfer_active: Arc<AtomicBool>,
     pub cancel_flag: Arc<AtomicBool>,
     pub devices: Arc<Mutex<HashMap<u64, MtaDevice>>>,
     pub transfer: Arc<Mutex<MtaTransferState>>,
@@ -84,15 +88,18 @@ impl MtaState {
     pub fn new() -> Self {
         Self {
             scanning: Arc::new(AtomicBool::new(false)),
+            scan_gen: Arc::new(AtomicU64::new(0)),
+            transfer_active: Arc::new(AtomicBool::new(false)),
             cancel_flag: Arc::new(AtomicBool::new(false)),
             devices: Arc::new(Mutex::new(HashMap::new())),
             transfer: Arc::new(Mutex::new(MtaTransferState::default())),
         }
     }
 
-    pub fn capabilities(&self) -> MtaCapabilities {
+    pub fn capabilities(&self, is_en: bool) -> MtaCapabilities {
         #[cfg(windows)]
         {
+            let _ = is_en;
             MtaCapabilities {
                 supported: true,
                 scanning: self.scanning.load(Ordering::Relaxed),
@@ -106,7 +113,11 @@ impl MtaState {
                 supported: false,
                 scanning: false,
                 platform: std::env::consts::OS.into(),
-                note: "MTA BLE + Wi-Fi Direct è attualmente supportato su Windows 11".into(),
+                note: if is_en {
+                    "MTA BLE + Wi-Fi Direct is currently supported on Windows 11".into()
+                } else {
+                    "MTA BLE + Wi-Fi Direct è attualmente supportato su Windows 11".into()
+                },
             }
         }
     }
@@ -129,16 +140,28 @@ impl MtaState {
             .unwrap_or_default()
     }
 
-    pub fn cancel_transfer(&self, app: &AppHandle) {
+    pub fn cancel_transfer(&self, app: &AppHandle, is_en: bool) {
         self.cancel_flag.store(true, Ordering::SeqCst);
         self.emit_transfer(
             app,
             MtaTransferState {
                 status: "cancelled".into(),
-                message: "Trasferimento annullato".into(),
+                message: if is_en {
+                    "Transfer cancelled".into()
+                } else {
+                    "Trasferimento annullato".into()
+                },
                 ..self.get_transfer()
             },
         );
+    }
+
+    pub fn reset_transfer(&self, app: &AppHandle) -> bool {
+        if self.transfer_active.load(Ordering::SeqCst) {
+            return false;
+        }
+        self.emit_transfer(app, MtaTransferState::default());
+        true
     }
 
     fn emit_transfer(&self, app: &AppHandle, state: MtaTransferState) {
@@ -148,6 +171,7 @@ impl MtaState {
         let _ = app.emit("mta-transfer-state", &state);
     }
 
+    #[allow(dead_code)]
     fn emit_devices(&self, app: &AppHandle) {
         let list = self.get_devices();
         let _ = app.emit("mta-devices", &list);
@@ -161,6 +185,7 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
+#[cfg(windows)]
 fn format_ble_addr(addr: u64) -> String {
     format!(
         "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
@@ -448,18 +473,35 @@ impl MtaWsMessage {
 
 #[cfg(windows)]
 pub fn start_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
-    if state.scanning.swap(true, Ordering::SeqCst) {
+    if state.scanning.load(Ordering::SeqCst) {
+        // Already scanning: emit currently known devices without wiping or spawning a duplicate thread
+        state.emit_devices(&app);
         return true;
     }
+    spawn_ble_scanner(app, state, false)
+}
 
-    if let Ok(mut g) = state.devices.lock() {
-        g.clear();
+#[cfg(windows)]
+pub fn restart_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
+    spawn_ble_scanner(app, state, true)
+}
+
+#[cfg(windows)]
+fn spawn_ble_scanner(app: AppHandle, state: Arc<MtaState>, clear_devices: bool) -> bool {
+    // Advance generation counter first so any prior scanner thread immediately sees it is superseded
+    let my_gen = state.scan_gen.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+    state.scanning.store(true, Ordering::SeqCst);
+
+    if clear_devices {
+        if let Ok(mut g) = state.devices.lock() {
+            g.clear();
+        }
     }
     state.emit_devices(&app);
 
     let thread_state = Arc::clone(&state);
     std::thread::Builder::new()
-        .name("mta-ble-scanner".into())
+        .name(format!("mta-ble-scanner-{}", my_gen))
         .spawn(move || {
             use windows::Devices::Bluetooth::Advertisement::{
                 BluetoothLEAdvertisementReceivedEventArgs, BluetoothLEAdvertisementWatcher,
@@ -474,7 +516,9 @@ pub fn start_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
             }
 
             let Ok(watcher) = BluetoothLEAdvertisementWatcher::new() else {
-                thread_state.scanning.store(false, Ordering::SeqCst);
+                if thread_state.scan_gen.load(Ordering::SeqCst) == my_gen {
+                    thread_state.scanning.store(false, Ordering::SeqCst);
+                }
                 unsafe { CoUninitialize() };
                 return;
             };
@@ -487,6 +531,9 @@ pub fn start_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
                 BluetoothLEAdvertisementWatcher,
                 BluetoothLEAdvertisementReceivedEventArgs,
             >::new(move |_watcher, args| {
+                if cb_state.scan_gen.load(Ordering::SeqCst) != my_gen {
+                    return Ok(());
+                }
                 let Some(args) = args else {
                     return Ok(());
                 };
@@ -672,7 +719,9 @@ pub fn start_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
             let token = match watcher.Received(&handler) {
                 Ok(t) => t,
                 Err(_) => {
-                    thread_state.scanning.store(false, Ordering::SeqCst);
+                    if thread_state.scan_gen.load(Ordering::SeqCst) == my_gen {
+                        thread_state.scanning.store(false, Ordering::SeqCst);
+                    }
                     unsafe { CoUninitialize() };
                     return;
                 }
@@ -680,16 +729,20 @@ pub fn start_scan(app: AppHandle, state: Arc<MtaState>) -> bool {
 
             if watcher.Start().is_err() {
                 let _ = watcher.RemoveReceived(token);
-                thread_state.scanning.store(false, Ordering::SeqCst);
+                if thread_state.scan_gen.load(Ordering::SeqCst) == my_gen {
+                    thread_state.scanning.store(false, Ordering::SeqCst);
+                }
                 unsafe { CoUninitialize() };
                 return;
             }
 
             let mut ticks = 0u32;
-            while thread_state.scanning.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(250));
+            while thread_state.scanning.load(Ordering::SeqCst)
+                && thread_state.scan_gen.load(Ordering::SeqCst) == my_gen
+            {
+                std::thread::sleep(Duration::from_millis(200));
                 ticks += 1;
-                if ticks % 12 == 0 {
+                if ticks % 15 == 0 && thread_state.scan_gen.load(Ordering::SeqCst) == my_gen {
                     thread_state.emit_devices(&app);
                 }
             }
@@ -710,14 +763,21 @@ pub fn start_scan(_app: AppHandle, _state: Arc<MtaState>) -> bool {
     false
 }
 
+#[cfg(not(windows))]
+pub fn restart_scan(_app: AppHandle, _state: Arc<MtaState>) -> bool {
+    false
+}
+
 pub fn stop_scan(state: &MtaState) {
     state.scanning.store(false, Ordering::SeqCst);
+    state.scan_gen.fetch_add(1, Ordering::SeqCst);
 }
 
 // ============================================================================
 // Payload Preparation (MTA Stored ZIP with `0/filename`, `1/filename2` entries)
 // ============================================================================
 
+#[cfg(windows)]
 struct PreparedPayload {
     zip_path: PathBuf,
     display_name: String,
@@ -727,12 +787,14 @@ struct PreparedPayload {
     zip_bytes: u64,
 }
 
+#[cfg(windows)]
 impl Drop for PreparedPayload {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.zip_path);
     }
 }
 
+#[cfg(windows)]
 fn guess_mime_type(path: &PathBuf) -> String {
     let ext = path
         .extension()
@@ -759,7 +821,8 @@ fn guess_mime_type(path: &PathBuf) -> String {
 
 /// Collects all files (expanding folders) and packs them into an MTA-compliant Stored ZIP
 /// (`0/file1.jpg`, `1/file2.pdf`, ...) as required by CatShare / Mi Share / OPPO Share `/download`.
-fn prepare_mta_zip(paths: &[PathBuf], task_id: &str) -> Result<PreparedPayload, String> {
+#[cfg(windows)]
+fn prepare_mta_zip(paths: &[PathBuf], task_id: &str, is_en: bool) -> Result<PreparedPayload, String> {
     let mut flat_files: Vec<PathBuf> = Vec::new();
     fn collect_files(path: &PathBuf, out: &mut Vec<PathBuf>) {
         if path.is_file() {
@@ -778,7 +841,11 @@ fn prepare_mta_zip(paths: &[PathBuf], task_id: &str) -> Result<PreparedPayload, 
         }
     }
     if flat_files.is_empty() {
-        return Err("Nessun file valido da inviare".into());
+        return Err(if is_en {
+            "No valid files to send".into()
+        } else {
+            "Nessun file valido da inviare".into()
+        });
     }
 
     let first_name = flat_files[0]
@@ -831,6 +898,7 @@ fn prepare_mta_zip(paths: &[PathBuf], task_id: &str) -> Result<PreparedPayload, 
 // Embedded Pure-Rust HTTP + RFC 6455 WebSocket MTA Transfer Server
 // ============================================================================
 
+#[cfg(windows)]
 fn compute_ws_accept(client_key: &str) -> String {
     use sha1::{Digest, Sha1};
     let mut hasher = Sha1::new();
@@ -839,6 +907,7 @@ fn compute_ws_accept(client_key: &str) -> String {
     BASE64.encode(hasher.finalize())
 }
 
+#[cfg(windows)]
 fn encode_ws_text_frame(text: &str) -> Vec<u8> {
     let bytes = text.as_bytes();
     let mut frame = Vec::with_capacity(bytes.len() + 10);
@@ -903,12 +972,27 @@ fn get_local_pc_name() -> String {
 }
 
 #[cfg(windows)]
+struct TransferActiveGuard(Arc<AtomicBool>);
+
+#[cfg(windows)]
+impl Drop for TransferActiveGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+#[cfg(windows)]
 pub fn send_files_to_device(
     app: AppHandle,
     state: Arc<MtaState>,
     ble_address: u64,
     paths: Vec<PathBuf>,
-) {
+    is_en: bool,
+) -> bool {
+    // Prevent overlapping concurrent transfers on the same Wi-Fi Direct SoftAP / state
+    if state.transfer_active.swap(true, Ordering::SeqCst) {
+        return false;
+    }
     state.cancel_flag.store(false, Ordering::SeqCst);
 
     let device_name = state
@@ -918,9 +1002,12 @@ pub fn send_files_to_device(
         .and_then(|g| g.get(&ble_address).map(|d| d.name.clone()))
         .unwrap_or_else(|| format_ble_addr(ble_address));
 
-    std::thread::Builder::new()
+    let spawn_state = Arc::clone(&state);
+    let spawned = std::thread::Builder::new()
         .name("mta-transfer".into())
         .spawn(move || {
+            let _active_guard = TransferActiveGuard(Arc::clone(&spawn_state.transfer_active));
+
             let rt = match tokio::runtime::Builder::new_multi_thread()
                 .worker_threads(2)
                 .enable_all()
@@ -928,12 +1015,12 @@ pub fn send_files_to_device(
             {
                 Ok(r) => r,
                 Err(e) => {
-                    state.emit_transfer(
+                    spawn_state.emit_transfer(
                         &app,
                         MtaTransferState {
                             status: "error".into(),
                             device_name,
-                            message: format!("Runtime async: {e}"),
+                            message: format!("Async runtime: {e}"),
                             ..Default::default()
                         },
                     );
@@ -942,24 +1029,37 @@ pub fn send_files_to_device(
             };
 
             rt.block_on(async move {
-                if let Err(err) =
-                    run_windows_mta_send(&app, &state, ble_address, &device_name, &paths).await
+                if let Err(err) = run_windows_mta_send(
+                    &app,
+                    &spawn_state,
+                    ble_address,
+                    &device_name,
+                    &paths,
+                    is_en,
+                )
+                .await
                 {
-                    if !state.cancel_flag.load(Ordering::SeqCst) {
-                        state.emit_transfer(
+                    if !spawn_state.cancel_flag.load(Ordering::SeqCst) {
+                        spawn_state.emit_transfer(
                             &app,
                             MtaTransferState {
                                 status: "error".into(),
                                 device_name: device_name.clone(),
                                 message: err,
-                                ..state.get_transfer()
+                                ..spawn_state.get_transfer()
                             },
                         );
                     }
                 }
             });
-        })
-        .ok();
+        });
+
+    if spawned.is_err() {
+        state.transfer_active.store(false, Ordering::SeqCst);
+        return false;
+    }
+
+    true
 }
 
 #[cfg(not(windows))]
@@ -968,15 +1068,21 @@ pub fn send_files_to_device(
     state: Arc<MtaState>,
     _ble_address: u64,
     _paths: Vec<PathBuf>,
-) {
+    is_en: bool,
+) -> bool {
     state.emit_transfer(
         &app,
         MtaTransferState {
             status: "error".into(),
-            message: "Condivisione MTA ROM cinesi disponibile attualmente su Windows 11".into(),
+            message: if is_en {
+                "Chinese ROM MTA sharing is currently available on Windows 11".into()
+            } else {
+                "Condivisione MTA ROM cinesi disponibile attualmente su Windows 11".into()
+            },
             ..Default::default()
         },
     );
+    false
 }
 
 #[cfg(windows)]
@@ -986,6 +1092,7 @@ async fn run_windows_mta_send(
     ble_address: u64,
     device_name: &str,
     paths: &[PathBuf],
+    is_en: bool,
 ) -> Result<(), String> {
     use rand::Rng;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1006,18 +1113,28 @@ async fn run_windows_mta_send(
             status: "preparing".into(),
             device_name: device_name.into(),
             file_count: paths.len(),
-            message: "Preparazione archivio MTA...".into(),
+            message: if is_en {
+                "Preparing MTA archive...".into()
+            } else {
+                "Preparazione archivio MTA...".into()
+            },
             ..Default::default()
         },
     );
 
-    let payload = prepare_mta_zip(paths, &task_id)?;
+    let payload = prepare_mta_zip(paths, &task_id, is_en)?;
     let crypto = MtaCrypto::generate()?;
 
     // 1. Bind embedded HTTP + WebSocket transfer server on an ephemeral port
     let listener = tokio::net::TcpListener::bind("0.0.0.0:0")
         .await
-        .map_err(|e| format!("Server TCP locale: {e}"))?;
+        .map_err(|e| {
+            if is_en {
+                format!("Local TCP server: {e}")
+            } else {
+                format!("Server TCP locale: {e}")
+            }
+        })?;
     let port = listener
         .local_addr()
         .map_err(|e| format!("Local addr: {e}"))?
@@ -1032,14 +1149,23 @@ async fn run_windows_mta_send(
             file_count: payload.file_count,
             file_name: payload.display_name.clone(),
             total_bytes: payload.zip_bytes,
-            message: "Avvio hotspot Wi-Fi Direct...".into(),
+            message: if is_en {
+                "Starting Wi-Fi Direct hotspot...".into()
+            } else {
+                "Avvio hotspot Wi-Fi Direct...".into()
+            },
             ..Default::default()
         },
     );
 
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let publisher = WiFiDirectAdvertisementPublisher::new()
-        .map_err(|e| format!("Wi-Fi Direct non disponibile: {e}"))?;
+    let publisher = WiFiDirectAdvertisementPublisher::new().map_err(|e| {
+        if is_en {
+            format!("Wi-Fi Direct unavailable: {e}")
+        } else {
+            format!("Wi-Fi Direct non disponibile: {e}")
+        }
+    })?;
     let adv = publisher
         .Advertisement()
         .map_err(|e| format!("Wi-Fi Direct adv: {e}"))?;
@@ -1048,24 +1174,32 @@ async fn run_windows_mta_send(
         .LegacySettings()
         .map_err(|e| format!("Wi-Fi Direct LegacySettings: {e}"))?;
     let _ = legacy.SetIsEnabled(true);
-    publisher
-        .Start()
-        .map_err(|e| format!("Avvio Wi-Fi Direct fallito (verifica che il Wi-Fi sia acceso): {e}"))?;
+    publisher.Start().map_err(|e| {
+        if is_en {
+            format!("Wi-Fi Direct failed to start (check that Wi-Fi is enabled): {e}")
+        } else {
+            format!("Avvio Wi-Fi Direct fallito (verifica che il Wi-Fi sia acceso): {e}")
+        }
+    })?;
 
     tokio::time::sleep(Duration::from_millis(400)).await;
     let ssid = legacy
         .Ssid()
-        .map_err(|e| format!("SSID Wi-Fi Direct: {e}"))?
+        .map_err(|e| format!("Wi-Fi Direct SSID: {e}"))?
         .to_string_lossy();
     let psk = legacy
         .Passphrase()
         .and_then(|c| c.Password())
-        .map_err(|e| format!("Password Wi-Fi Direct: {e}"))?
+        .map_err(|e| format!("Wi-Fi Direct Password: {e}"))?
         .to_string_lossy();
 
     if ssid.is_empty() || psk.is_empty() {
         let _ = publisher.Stop();
-        return Err("Impossibile ottenere SSID/PSK Wi-Fi Direct dal driver".into());
+        return Err(if is_en {
+            "Unable to retrieve Wi-Fi Direct SSID/PSK from driver".into()
+        } else {
+            "Impossibile ottenere SSID/PSK Wi-Fi Direct dal driver".into()
+        });
     }
 
     // 3. Connect via BLE GATT to the target Xiaomi / OPPO / vivo phone
@@ -1077,7 +1211,11 @@ async fn run_windows_mta_send(
             file_count: payload.file_count,
             file_name: payload.display_name.clone(),
             total_bytes: payload.zip_bytes,
-            message: format!("Handshake BLE con {}...", device_name),
+            message: if is_en {
+                format!("BLE handshake with {}...", device_name)
+            } else {
+                format!("Handshake BLE con {}...", device_name)
+            },
             ..Default::default()
         },
     );
@@ -1086,7 +1224,13 @@ async fn run_windows_mta_send(
         let ble_dev = BluetoothLEDevice::FromBluetoothAddressAsync(ble_address)
             .map_err(|e| format!("BLE connect async: {e}"))?
             .get()
-            .map_err(|e| format!("Impossibile connettersi via BLE a {}: {e}", device_name))?;
+            .map_err(|e| {
+                if is_en {
+                    format!("Unable to connect via BLE to {}: {e}", device_name)
+                } else {
+                    format!("Impossibile connettersi via BLE a {}: {e}", device_name)
+                }
+            })?;
 
         let svc_uuid = windows::core::GUID::from_u128(MTA_GATT_SERVICE_UUID);
         let svcs_res = ble_dev
@@ -1097,15 +1241,21 @@ async fn run_windows_mta_send(
         if svcs_res.Status().unwrap_or(GattCommunicationStatus::Unreachable)
             != GattCommunicationStatus::Success
         {
-            return Err("Servizio MTA GATT (0x9955) non raggiungibile sul telefono".into());
+            return Err(if is_en {
+                "MTA GATT service (0x9955) unreachable on phone".into()
+            } else {
+                "Servizio MTA GATT (0x9955) non raggiungibile sul telefono".into()
+            });
         }
         let services = svcs_res
             .Services()
             .map_err(|e| format!("GATT services list: {e}"))?;
         if services.Size().unwrap_or(0) == 0 {
-            return Err(
-                "Il telefono non espone il servizio MTA (attiva Mi Share / OPPO Share)".into(),
-            );
+            return Err(if is_en {
+                "Phone does not expose MTA service (enable Mi Share / OPPO Share)".into()
+            } else {
+                "Il telefono non espone il servizio MTA (attiva Mi Share / OPPO Share)".into()
+            });
         }
         let svc = services
             .GetAt(0)
@@ -1144,7 +1294,8 @@ async fn run_windows_mta_send(
             }
         }
 
-        // Encrypt ONLY ssid, psk, mac as Base64 strings inside plain UTF-8 JSON (exact CatShare/MTA spec!)
+        // Standard Android/CatShare placeholder MAC (receiver joins SoftAP via SSID + PSK).
+        // Encrypt ONLY ssid, psk, mac as Base64 strings inside plain UTF-8 JSON (exact CatShare/MTA spec).
         let raw_mac = "02:00:00:00:00:00";
         let p2p_info = if let Some(ref pk) = peer_pub_key.filter(|k| !k.trim().is_empty()) {
             let cipher = crypto.derive_session_cipher(pk)?;
@@ -1182,7 +1333,11 @@ async fn run_windows_mta_send(
             .Characteristics()
             .map_err(|e| format!("P2P chars: {e}"))?;
         if p2p_chars.Size().unwrap_or(0) == 0 {
-            return Err("Caratteristica P2P (0x9953) non trovata".into());
+            return Err(if is_en {
+                "P2P characteristic (0x9953) not found".into()
+            } else {
+                "Caratteristica P2P (0x9953) non trovata".into()
+            });
         }
         let p2p_char = p2p_chars
             .GetAt(0)
@@ -1201,7 +1356,11 @@ async fn run_windows_mta_send(
             .get()
             .map_err(|e| format!("Write P2P get: {e}"))?;
         if write_status != GattCommunicationStatus::Success {
-            return Err("Scrittura credenziali P2P sul telefono fallita".into());
+            return Err(if is_en {
+                "Writing P2P credentials to phone failed".into()
+            } else {
+                "Scrittura credenziali P2P sul telefono fallita".into()
+            });
         }
         Ok(())
     })();
@@ -1220,12 +1379,17 @@ async fn run_windows_mta_send(
             file_count: payload.file_count,
             file_name: payload.display_name.clone(),
             total_bytes: payload.zip_bytes,
-            message: format!("Accetta il trasferimento su {}...", device_name),
+            message: if is_en {
+                format!("Accept the transfer on {}...", device_name)
+            } else {
+                format!("Accetta il trasferimento su {}...", device_name)
+            },
             ..Default::default()
         },
     );
 
-    let done_flag = Arc::new(AtomicBool::new(false));
+    let download_done = Arc::new(AtomicBool::new(false));
+    let ws_confirmed = Arc::new(AtomicBool::new(false));
     let rejected_flag = Arc::new(AtomicBool::new(false));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
 
@@ -1239,9 +1403,20 @@ async fn run_windows_mta_send(
 
     while tokio::time::Instant::now() < deadline {
         if state.cancel_flag.load(Ordering::SeqCst)
-            || done_flag.load(Ordering::SeqCst)
+            || ws_confirmed.load(Ordering::SeqCst)
             || rejected_flag.load(Ordering::SeqCst)
         {
+            break;
+        }
+        if download_done.load(Ordering::SeqCst) {
+            // Allow phone up to 1.5s to flush ZIP and send final WS status confirmation before stopping SoftAP
+            let grace_end = tokio::time::Instant::now() + Duration::from_millis(1500);
+            while tokio::time::Instant::now() < grace_end
+                && !ws_confirmed.load(Ordering::SeqCst)
+                && !state.cancel_flag.load(Ordering::SeqCst)
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
             break;
         }
 
@@ -1252,7 +1427,8 @@ async fn run_windows_mta_send(
 
         let app_c = app.clone();
         let state_c = Arc::clone(state);
-        let done_c = Arc::clone(&done_flag);
+        let dl_done_c = Arc::clone(&download_done);
+        let ws_done_c = Arc::clone(&ws_confirmed);
         let rej_c = Arc::clone(&rejected_flag);
         let z_path = zip_path.clone();
         let d_name = display_name.clone();
@@ -1301,7 +1477,9 @@ async fn run_windows_mta_send(
 
                 let mut sent_request = false;
 
-                while !state_c.cancel_flag.load(Ordering::SeqCst) && !done_c.load(Ordering::SeqCst) {
+                while !state_c.cancel_flag.load(Ordering::SeqCst)
+                    && !ws_done_c.load(Ordering::SeqCst)
+                {
                     let frame = tokio::time::timeout(
                         Duration::from_secs(60),
                         read_ws_frame(&mut stream),
@@ -1384,7 +1562,7 @@ async fn run_windows_mta_send(
                                             let st_type =
                                                 p.get("type").and_then(|v| v.as_i64()).unwrap_or(0);
                                             if st_type == 1 {
-                                                done_c.store(true, Ordering::SeqCst);
+                                                ws_done_c.store(true, Ordering::SeqCst);
                                                 state_c.emit_transfer(
                                                     &app_c,
                                                     MtaTransferState {
@@ -1395,7 +1573,11 @@ async fn run_windows_mta_send(
                                                         bytes_sent: zip_bytes,
                                                         total_bytes: zip_bytes,
                                                         progress: 1.0,
-                                                        message: format!("Inviato a {}!", dev_name),
+                                                        message: if is_en {
+                                                            format!("Sent to {}!", dev_name)
+                                                        } else {
+                                                            format!("Inviato a {}!", dev_name)
+                                                        },
                                                     },
                                                 );
                                                 break;
@@ -1409,10 +1591,17 @@ async fn run_windows_mta_send(
                                                         file_count,
                                                         file_name: d_name.clone(),
                                                         total_bytes: zip_bytes,
-                                                        message: format!(
-                                                            "{} ha rifiutato il trasferimento",
-                                                            dev_name
-                                                        ),
+                                                        message: if is_en {
+                                                            format!(
+                                                                "{} declined the transfer",
+                                                                dev_name
+                                                            )
+                                                        } else {
+                                                            format!(
+                                                                "{} ha rifiutato il trasferimento",
+                                                                dev_name
+                                                            )
+                                                        },
                                                         ..Default::default()
                                                     },
                                                 );
@@ -1476,11 +1665,19 @@ async fn run_windows_mta_send(
                                         bytes_sent: sent,
                                         total_bytes: zip_bytes,
                                         progress: prog,
-                                        message: format!(
-                                            "Invio a {} ({}%)",
-                                            dev_name,
-                                            (prog * 100.0).round() as u32
-                                        ),
+                                        message: if is_en {
+                                            format!(
+                                                "Sending to {} ({}%)",
+                                                dev_name,
+                                                (prog * 100.0).round() as u32
+                                            )
+                                        } else {
+                                            format!(
+                                                "Invio a {} ({}%)",
+                                                dev_name,
+                                                (prog * 100.0).round() as u32
+                                            )
+                                        },
                                     },
                                 );
                             }
@@ -1490,7 +1687,7 @@ async fn run_windows_mta_send(
                 }
 
                 let _ = stream.flush().await;
-                done_c.store(true, Ordering::SeqCst);
+                dl_done_c.store(true, Ordering::SeqCst);
                 state_c.emit_transfer(
                     &app_c,
                     MtaTransferState {
@@ -1501,7 +1698,11 @@ async fn run_windows_mta_send(
                         bytes_sent: zip_bytes,
                         total_bytes: zip_bytes,
                         progress: 1.0,
-                        message: format!("Inviato a {}!", dev_name),
+                        message: if is_en {
+                            format!("Sent to {}!", dev_name)
+                        } else {
+                            format!("Inviato a {}!", dev_name)
+                        },
                     },
                 );
             }
@@ -1510,14 +1711,22 @@ async fn run_windows_mta_send(
 
     let _ = publisher.Stop();
 
-    if !done_flag.load(Ordering::SeqCst)
+    if !download_done.load(Ordering::SeqCst)
+        && !ws_confirmed.load(Ordering::SeqCst)
         && !rejected_flag.load(Ordering::SeqCst)
         && !state.cancel_flag.load(Ordering::SeqCst)
     {
-        return Err(format!(
-            "Timeout Wi-Fi Direct con {} (controlla Firewall Windows)",
-            device_name
-        ));
+        return Err(if is_en {
+            format!(
+                "Wi-Fi Direct timeout with {} (check Windows Firewall)",
+                device_name
+            )
+        } else {
+            format!(
+                "Timeout Wi-Fi Direct con {} (controlla Firewall Windows)",
+                device_name
+            )
+        });
     }
 
     Ok(())
@@ -1577,5 +1786,15 @@ mod tests {
         assert_eq!(parsed.msg_type, "action");
         assert_eq!(parsed.id, 0);
         assert_eq!(parsed.name, "versionNegotiation");
+    }
+
+    #[test]
+    fn test_mta_scan_gen_and_stop() {
+        let state = MtaState::new();
+        assert_eq!(state.scan_gen.load(Ordering::SeqCst), 0);
+        state.scanning.store(true, Ordering::SeqCst);
+        stop_scan(&state);
+        assert!(!state.scanning.load(Ordering::SeqCst));
+        assert_eq!(state.scan_gen.load(Ordering::SeqCst), 1);
     }
 }

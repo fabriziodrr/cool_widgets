@@ -15,12 +15,16 @@ pub struct NativeShareResult {
 /// - **macOS**: Native AirDrop / macOS Share Sheet (`NSSharingService`)
 /// - **Linux**: LocalSend / rquickshare / Warpinator if available
 #[cfg(windows)]
-pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf]) -> NativeShareResult {
-    share_files_windows_impl(paths, false)
+pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf], is_en: bool) -> NativeShareResult {
+    share_files_windows_impl(paths, false, is_en)
 }
 
 #[cfg(windows)]
-fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShareResult {
+fn share_files_windows_impl(
+    paths: &[PathBuf],
+    quick_probe: bool,
+    is_en: bool,
+) -> NativeShareResult {
     use std::sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
@@ -124,7 +128,11 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
         return NativeShareResult {
             ok: false,
             file_count: 0,
-            message: "Nessun file valido trovato".into(),
+            message: if is_en {
+                "No valid files found".into()
+            } else {
+                "Nessun file valido trovato".into()
+            },
         };
     }
 
@@ -160,7 +168,11 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
         return NativeShareResult {
             ok: false,
             file_count: 0,
-            message: "Impossibile preparare i file per Windows Share".into(),
+            message: if is_en {
+                "Unable to prepare files for Windows Share".into()
+            } else {
+                "Impossibile preparare i file per Windows Share".into()
+            },
         };
     }
 
@@ -170,6 +182,8 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| "Cool Widgets".into())
+    } else if is_en {
+        format!("{} files — Cool Widgets", count)
     } else {
         format!("{} file — Cool Widgets", count)
     };
@@ -222,7 +236,11 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
             } {
                 Ok(h) if !h.0.is_null() => h,
                 Ok(_) => {
-                    let _ = tx.send(Err("CreateWindowExW ha restituito HWND nullo".into()));
+                    let _ = tx.send(Err(if is_en {
+                        "CreateWindowExW returned a null HWND".into()
+                    } else {
+                        "CreateWindowExW ha restituito HWND nullo".into()
+                    }));
                     unsafe { CoUninitialize() };
                     return;
                 }
@@ -270,7 +288,11 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
 
                 let items_cell = Mutex::new(Some(agile_items));
                 let title_h = HSTRING::from(share_title);
-                let desc_h = HSTRING::from("Condivisione file da Cool Widgets");
+                let desc_h = HSTRING::from(if is_en {
+                    "File sharing from Cool Widgets"
+                } else {
+                    "Condivisione file da Cool Widgets"
+                });
 
                 let handler = TypedEventHandler::<DataTransferManager, DataRequestedEventArgs>::new(
                     move |_sender, args| {
@@ -350,9 +372,11 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
                             if fired {
                                 let _ = tx.send(Ok(()));
                             } else {
-                                let _ = tx.send(Err(
-                                    "Windows Share UI non ha attivato DataRequested".into(),
-                                ));
+                                let _ = tx.send(Err(if is_en {
+                                    "Windows Share UI did not fire DataRequested".into()
+                                } else {
+                                    "Windows Share UI non ha attivato DataRequested".into()
+                                }));
                             }
                             reported = true;
                             if quick_probe {
@@ -410,7 +434,13 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
             ok: true,
             file_count: count,
             message: if count == 1 {
-                "Condivisione Windows aperta".into()
+                if is_en {
+                    "Windows Share opened".into()
+                } else {
+                    "Condivisione Windows aperta".into()
+                }
+            } else if is_en {
+                format!("Windows Share opened ({} files)", count)
             } else {
                 format!("Condivisione Windows aperta ({} file)", count)
             },
@@ -418,24 +448,36 @@ fn share_files_windows_impl(paths: &[PathBuf], quick_probe: bool) -> NativeShare
         Ok(Err(e)) => NativeShareResult {
             ok: false,
             file_count: count,
-            message: format!("Errore Windows Share: {}", e),
+            message: if is_en {
+                format!("Windows Share error: {}", e)
+            } else {
+                format!("Errore Windows Share: {}", e)
+            },
         },
         Err(_) => NativeShareResult {
             ok: false,
             file_count: count,
-            message: "Timeout apertura Condivisione Windows".into(),
+            message: if is_en {
+                "Windows Share timed out".into()
+            } else {
+                "Timeout apertura Condivisione Windows".into()
+            },
         },
     }
 }
 
 #[cfg(target_os = "macos")]
-pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf]) -> NativeShareResult {
+pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf], is_en: bool) -> NativeShareResult {
     let valid: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
     if valid.is_empty() {
         return NativeShareResult {
             ok: false,
             file_count: 0,
-            message: "No valid files found".into(),
+            message: if is_en {
+                "No valid files found".into()
+            } else {
+                "Nessun file valido trovato".into()
+            },
         };
     }
 
@@ -461,7 +503,11 @@ if let svc = NSSharingService(named: .sendViaAirDrop), svc.canPerform(withItems:
         return NativeShareResult {
             ok: true,
             file_count: valid.len(),
-            message: "AirDrop opened".into(),
+            message: if is_en {
+                "AirDrop opened".into()
+            } else {
+                "AirDrop aperto".into()
+            },
         };
     }
 
@@ -473,18 +519,26 @@ if let svc = NSSharingService(named: .sendViaAirDrop), svc.canPerform(withItems:
     NativeShareResult {
         ok: true,
         file_count: valid.len(),
-        message: "AirDrop window opened".into(),
+        message: if is_en {
+            "AirDrop window opened".into()
+        } else {
+            "Finestra AirDrop aperta".into()
+        },
     }
 }
 
 #[cfg(target_os = "linux")]
-pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf]) -> NativeShareResult {
+pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf], is_en: bool) -> NativeShareResult {
     let valid: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
     if valid.is_empty() {
         return NativeShareResult {
             ok: false,
             file_count: 0,
-            message: "No valid files found".into(),
+            message: if is_en {
+                "No valid files found".into()
+            } else {
+                "Nessun file valido trovato".into()
+            },
         };
     }
 
@@ -498,7 +552,11 @@ pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf]) -> NativeShareRes
             return NativeShareResult {
                 ok: true,
                 file_count: valid.len(),
-                message: format!("Opened {} ({} files)", bin, valid.len()),
+                message: if is_en {
+                    format!("Opened {} ({} files)", bin, valid.len())
+                } else {
+                    format!("Aperto {} ({} file)", bin, valid.len())
+                },
             };
         }
     }
@@ -506,7 +564,11 @@ pub fn share_files_native(_app: &AppHandle, paths: &[PathBuf]) -> NativeShareRes
     NativeShareResult {
         ok: false,
         file_count: valid.len(),
-        message: "Install LocalSend or rquickshare for nearby sharing on Linux".into(),
+        message: if is_en {
+            "Install LocalSend or rquickshare for nearby sharing on Linux".into()
+        } else {
+            "Installa LocalSend o rquickshare per condividere su Linux".into()
+        },
     }
 }
 
@@ -518,7 +580,7 @@ mod tests {
     #[ignore]
     fn probe_windows_share_sheet() {
         let p = std::env::current_exe().expect("current_exe");
-        let res = share_files_windows_impl(&[p], true);
+        let res = share_files_windows_impl(&[p], true, true);
         println!("SHARE_PROBE_RESULT = {:?}", res);
         assert!(res.ok, "Windows Share probe failed: {}", res.message);
     }

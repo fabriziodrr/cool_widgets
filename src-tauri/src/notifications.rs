@@ -1,12 +1,17 @@
+#[cfg(windows)]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::collections::HashMap;
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
     Arc,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(windows)]
+use std::time::Duration;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -37,7 +42,7 @@ fn now_ms() -> u64 {
 
 /// Emits a realistic test notification cycling through real installed apps on Windows
 /// (extracting their genuine Windows application icon via Shell).
-pub fn emit_test_notification(app: AppHandle) {
+pub fn emit_test_notification(app: AppHandle, is_en: bool) {
     let idx = TEST_NOTIF_INDEX.fetch_add(1, Ordering::Relaxed) % 4;
     std::thread::spawn(move || {
         #[cfg(windows)]
@@ -48,23 +53,43 @@ pub fn emit_test_notification(app: AppHandle) {
             );
         }
 
-        let (primary_id, title, body) = match idx {
-            0 => (
+        let (primary_id, title, body) = match (idx, is_en) {
+            (0, true) => (
+                "electron.app.Antigravity",
+                "Antigravity",
+                "Settings and native app icons are ready!",
+            ),
+            (0, false) => (
                 "electron.app.Antigravity",
                 "Antigravity",
                 "Impostazioni e icone reali delle app pronte!",
             ),
-            1 => (
+            (1, true) => (
+                "com.squirrel.Discord.Discord",
+                "#general · Alex",
+                "Pushed the new build to main!",
+            ),
+            (1, false) => (
                 "com.squirrel.Discord.Discord",
                 "#generale · Alex",
                 "Ho pushato il nuovo build su main!",
             ),
-            2 => (
+            (2, true) => (
+                "Chrome",
+                "Google Chrome",
+                "Download finished without errors",
+            ),
+            (2, false) => (
                 "Chrome",
                 "Google Chrome",
                 "Download completato senza errori",
             ),
-            _ => (
+            (_, true) => (
+                "MSTeams_8wekyb3d8bbwe!MSTeams",
+                "Microsoft Teams",
+                "Sync meeting starting in 5 minutes",
+            ),
+            (_, false) => (
                 "MSTeams_8wekyb3d8bbwe!MSTeams",
                 "Microsoft Teams",
                 "Riunione di sync tra 5 minuti",
@@ -104,9 +129,11 @@ pub fn start_notification_listener(app: AppHandle, suppress_native_banners: Arc<
         .name("toast-banner-suppressor".into())
         .spawn(move || {
             loop {
-                std::thread::sleep(Duration::from_millis(80));
                 if suppress_flag.load(Ordering::Relaxed) {
                     hide_windows_native_toast_banners();
+                    std::thread::sleep(Duration::from_millis(80));
+                } else {
+                    std::thread::sleep(Duration::from_millis(500));
                 }
             }
         })
@@ -289,12 +316,18 @@ fn hide_windows_native_toast_banners() {
         b'i' as u16, b'n' as u16, b'd' as u16, b'o' as u16, b'w' as u16, 0,
     ];
 
-    // Covers Italian & English Windows 11 native toast banner window titles
+    // Covers common localized Windows 11 native toast banner window titles
     const TITLES: &[&str] = &[
         "New notification",
         "Nuova notifica",
         "New Notification",
         "Nuova Notifica",
+        "Neue Benachrichtigung",
+        "Nouvelle notification",
+        "Nueva notificación",
+        "Nova notificação",
+        "Nieuwe melding",
+        "Nowe powiadomienie",
     ];
 
     unsafe {
@@ -651,6 +684,7 @@ fn focus_running_app_window(app_id: &str, app_name: &str) -> bool {
     false
 }
 
+#[cfg(windows)]
 fn file_change_signature(db: &PathBuf, wal: &PathBuf) -> Option<(u64, u64)> {
     let f = |p: &PathBuf| -> u64 {
         let Ok(m) = std::fs::metadata(p) else {
@@ -667,6 +701,7 @@ fn file_change_signature(db: &PathBuf, wal: &PathBuf) -> Option<(u64, u64)> {
     Some((f(db), f(wal)))
 }
 
+#[cfg(windows)]
 fn extract_toast_image_data_url(xml: &str) -> Option<String> {
     let mut rest = xml;
     let mut fallback_src: Option<String> = None;
@@ -693,6 +728,7 @@ fn extract_toast_image_data_url(xml: &str) -> Option<String> {
     fallback_src.and_then(|s| load_local_icon_data_url(&s))
 }
 
+#[cfg(windows)]
 fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
     let pattern = format!("{}=\"", attr);
     let pos = tag.find(&pattern)?;
@@ -701,6 +737,7 @@ fn extract_xml_attr(tag: &str, attr: &str) -> Option<String> {
     Some(val_start[..val_end].to_string())
 }
 
+#[cfg(windows)]
 fn load_local_icon_data_url(raw_src: &str) -> Option<String> {
     let trimmed = raw_src.trim();
     let path_str = if let Some(stripped) = trimmed.strip_prefix("file:///") {
@@ -730,6 +767,7 @@ fn load_local_icon_data_url(raw_src: &str) -> Option<String> {
     ))
 }
 
+#[cfg(windows)]
 fn extract_xml_text_nodes(xml: &str) -> Vec<String> {
     let mut results = Vec::new();
     let mut rest = xml;
@@ -767,6 +805,7 @@ fn extract_xml_text_nodes(xml: &str) -> Vec<String> {
     results
 }
 
+#[cfg(windows)]
 fn decode_xml_entities(input: &str) -> String {
     input
         .replace("&amp;", "&")

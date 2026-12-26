@@ -47,14 +47,18 @@ pub fn find_quick_share_exe() -> Option<PathBuf> {
 /// Launches Google Quick Share directly onto the Android Send screen with the dropped file(s),
 /// matching the exact invocation used by `nearby_share_context_menu.dll`.
 #[cfg(windows)]
-pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
+pub fn send_files(paths: &[PathBuf], is_en: bool) -> QuickShareResult {
     let valid_paths: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
     if valid_paths.is_empty() {
         return QuickShareResult {
             ok: false,
             installed: find_quick_share_exe().is_some(),
             file_count: 0,
-            message: "Nessun file valido trovato".into(),
+            message: if is_en {
+                "No valid files found".into()
+            } else {
+                "Nessun file valido trovato".into()
+            },
         };
     }
 
@@ -63,7 +67,11 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
             ok: false,
             installed: false,
             file_count: valid_paths.len(),
-            message: "Quick Share non trovato: completa l'installazione di Google Quick Share".into(),
+            message: if is_en {
+                "Quick Share not found: install Google Quick Share for Windows".into()
+            } else {
+                "Quick Share non trovato: completa l'installazione di Google Quick Share".into()
+            },
         };
     };
 
@@ -79,7 +87,13 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
             installed: true,
             file_count: valid_paths.len(),
             message: if valid_paths.len() == 1 {
-                "Quick Share aperto sull'invio".into()
+                if is_en {
+                    "Quick Share opened on Send".into()
+                } else {
+                    "Quick Share aperto sull'invio".into()
+                }
+            } else if is_en {
+                format!("Quick Share opened ({} files)", valid_paths.len())
             } else {
                 format!("Quick Share aperto ({} file)", valid_paths.len())
             },
@@ -88,20 +102,28 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
             ok: false,
             installed: true,
             file_count: valid_paths.len(),
-            message: format!("Errore avvio Quick Share: {}", err),
+            message: if is_en {
+                format!("Quick Share launch error: {}", err)
+            } else {
+                format!("Errore avvio Quick Share: {}", err)
+            },
         },
     }
 }
 
 #[cfg(not(windows))]
-pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
+pub fn send_files(paths: &[PathBuf], is_en: bool) -> QuickShareResult {
     let valid: Vec<PathBuf> = paths.iter().filter(|p| p.exists()).cloned().collect();
     if valid.is_empty() {
         return QuickShareResult {
             ok: false,
             installed: false,
             file_count: 0,
-            message: "No valid files found".into(),
+            message: if is_en {
+                "No valid files found".into()
+            } else {
+                "Nessun file valido trovato".into()
+            },
         };
     }
 
@@ -117,7 +139,11 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
                     ok: true,
                     installed: true,
                     file_count: valid.len(),
-                    message: format!("Opened {} ({} files)", bin, valid.len()),
+                    message: if is_en {
+                        format!("Opened {} ({} files)", bin, valid.len())
+                    } else {
+                        format!("Aperto {} ({} file)", bin, valid.len())
+                    },
                 };
             }
         }
@@ -127,7 +153,11 @@ pub fn send_files(paths: &[PathBuf]) -> QuickShareResult {
         ok: false,
         installed: false,
         file_count: valid.len(),
-        message: "Use Nearby Share (AirDrop / LocalSend) on macOS & Linux".into(),
+        message: if is_en {
+            "Use Nearby Share (AirDrop / LocalSend) on macOS & Linux".into()
+        } else {
+            "Usa Nearby Share (AirDrop / LocalSend) su macOS e Linux".into()
+        },
     }
 }
 
