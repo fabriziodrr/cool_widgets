@@ -1475,6 +1475,23 @@ textarea {
   color: #f87171;
 }
 
+.port-confirm-kill-btn {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.port-confirm-kill-btn:hover {
+  background: rgba(248, 113, 113, 0.36);
+  color: #ffffff;
+}
+
 .cb-row-del {
   display: none;
   width: 18px;
@@ -1497,62 +1514,7 @@ textarea {
   align-items: center;
 }
 
-.cb-row:hover .cb-row-action {
-  display: none;
-  width: 18px;
-  height: 18px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.58);
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: color 0.14s ease;
-}
-
-.cb-row:hover .cb-row-action {
-  display: inline-flex;
-}
-
-.cb-row-action:hover {
-  color: #ffffff;
-}
-
-/* --- DEV PORTS MONITOR --- */
-.port-live-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: #34d399;
-  box-shadow: 0 0 6px rgba(52, 211, 153, 0.75);
-  flex-shrink: 0;
-}
-
-.port-number {
-  font-family: "Cascadia Code", "JetBrains Mono", "Consolas", monospace;
-  font-size: 12px;
-  font-weight: 700;
-  color: #ffffff;
-  flex-shrink: 0;
-}
-
-.port-label {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.port-proc {
-  color: rgba(255, 255, 255, 0.45);
-  font-weight: 400;
-}
-
-.port-killed-tag {
-  font-size: 10.5px;
-  font-weight: 700;
-  color: #f87171;
-}
-
-.cb-row-del {
+.cb-row:hover .cb-row-del {
   display: inline-flex;
 }
 
