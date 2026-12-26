@@ -1,4 +1,6 @@
+#[cfg(windows)]
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
+#[cfg(windows)]
 use image::GenericImageView;
 use serde::{Deserialize, Serialize};
 use std::sync::{
@@ -78,6 +80,7 @@ fn now_ms() -> u64 {
 
 /// Extract vibrant primary & secondary accent RGB colors from album cover bytes,
 /// and return a compact resized PNG data URL so the WebView renders smoothly.
+#[cfg(windows)]
 fn process_artwork(bytes: &[u8], is_spotify: bool) -> (Option<String>, [u8; 3], [u8; 3]) {
     let default_primary = if is_spotify {
         [30, 215, 96]
@@ -484,20 +487,37 @@ pub fn start_media_service(app: AppHandle) -> MediaManagerState {
         .name("unix-media-service".into())
         .spawn(move || {
             let mut last = MediaState::default();
+            let mut last_emit_time = std::time::Instant::now() - Duration::from_secs(10);
             loop {
+                let mut command_executed = false;
                 while let Ok(cmd) = rx.try_recv() {
                     dispatch_unix_media_command(cmd, &last.source_app);
+                    command_executed = true;
                 }
                 let next = poll_unix_media().unwrap_or_default();
                 playing_clone.store(next.is_playing, Ordering::Relaxed);
-                if next != last {
+
+                // Compare meaningful fields (excluding `updated_at_ms`) to avoid emitting every tick
+                let meaningful_change = next.has_session != last.has_session
+                    || next.is_playing != last.is_playing
+                    || next.is_spotify != last.is_spotify
+                    || next.track_id != last.track_id
+                    || (next.position_secs - last.position_secs).abs() > 2.5
+                    || (next.duration_secs - last.duration_secs).abs() > 0.5
+                    || command_executed;
+
+                let periodic_sync =
+                    next.has_session && last_emit_time.elapsed() >= Duration::from_secs(2);
+
+                if meaningful_change || periodic_sync {
                     last = next.clone();
+                    last_emit_time = std::time::Instant::now();
                     if let Ok(mut g) = cur_clone.lock() {
                         *g = next.clone();
                     }
                     let _ = app.emit("media-state", &next);
                 }
-                std::thread::sleep(Duration::from_millis(650));
+                std::thread::sleep(Duration::from_millis(if command_executed { 200 } else { 650 }));
             }
         })
         .ok();
@@ -585,8 +605,10 @@ end if"#,
 fn dispatch_unix_media_command(cmd: MediaCommand, source_app: &str) {
     let app_name = if source_app.eq_ignore_ascii_case("Music") {
         "Music"
-    } else {
+    } else if source_app.eq_ignore_ascii_case("Spotify") {
         "Spotify"
+    } else {
+        return;
     };
     let action = match cmd {
         MediaCommand::PlayPause => "playpause".to_string(),

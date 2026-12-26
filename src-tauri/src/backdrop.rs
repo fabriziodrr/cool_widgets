@@ -1,10 +1,14 @@
+#[cfg(windows)]
 use std::path::PathBuf;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
+#[cfg(windows)]
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::AppHandle;
+#[cfg(windows)]
+use tauri::{Emitter, Manager};
 
 pub struct BackdropState {
     pub active: Arc<AtomicBool>,
@@ -345,6 +349,7 @@ fn capture_wallpaper_region(
     encode_rgb_jpeg_data_url(cropped.as_raw(), cropped.width(), cropped.height(), 85)
 }
 
+#[cfg(windows)]
 fn encode_rgb_jpeg_data_url(rgb: &[u8], w: u32, h: u32, quality: u8) -> Option<String> {
     use base64::Engine as _;
     use image::codecs::jpeg::JpegEncoder;

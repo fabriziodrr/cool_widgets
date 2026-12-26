@@ -1,10 +1,13 @@
+#[cfg(windows)]
 use std::f32::consts::PI;
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+#[cfg(windows)]
+use std::sync::atomic::Ordering;
+use std::sync::{atomic::AtomicBool, Arc};
+#[cfg(windows)]
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+#[cfg(windows)]
+use tauri::Emitter;
+use tauri::AppHandle;
 
 /// Starts a lightweight WASAPI loopback audio analyzer that ONLY captures
 /// when `is_playing` is true. Emits 5 normalized frequency energy bands
@@ -196,6 +199,7 @@ pub fn start_audio_visualizer(app: AppHandle, is_playing: Arc<AtomicBool>) {
 pub fn start_audio_visualizer(_app: AppHandle, _is_playing: Arc<AtomicBool>) {}
 
 /// Fast single-frequency DFT magnitude using Goertzel algorithm with Hann window.
+#[cfg(windows)]
 fn goertzel_magnitude(samples: &[f32], sample_rate: f32, target_freq: f32) -> f32 {
     let n = samples.len();
     if n == 0 {

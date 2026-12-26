@@ -455,6 +455,7 @@ fn scan_consent_subkeys(subkey_path: &str) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 fn prettify_capability_name(raw: &str) -> String {
     // NonPackaged keys use `#` instead of `\` (e.g. C:#Program Files#...#Discord.exe)
     let normalized = raw.replace('#', "\\");
