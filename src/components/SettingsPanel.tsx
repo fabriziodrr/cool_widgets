@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Bell,
   BellOff,
@@ -164,11 +165,49 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   const t = TRANSLATIONS[locale].settings;
   const [tab, setTab] = useState<"general" | "glass">("general");
   const [previewNow, setPreviewNow] = useState(() => new Date());
+  const [activePreview, setActivePreview] = useState<
+    "clockStyle" | "uiFont" | "clockColor" | null
+  >(null);
+  const previewTimerRef = useRef<number | null>(null);
+
+  const showPreview = useCallback(
+    (kind: "clockStyle" | "uiFont" | "clockColor") => {
+      setPreviewNow(new Date());
+      setActivePreview(kind);
+      if (previewTimerRef.current) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+      previewTimerRef.current = window.setTimeout(() => {
+        setActivePreview(null);
+        previewTimerRef.current = null;
+      }, 3600);
+    },
+    []
+  );
 
   useEffect(() => {
+    return () => {
+      if (previewTimerRef.current) {
+        window.clearTimeout(previewTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (tab !== "general") {
+      setActivePreview(null);
+      if (previewTimerRef.current) {
+        window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+    }
+  }, [tab]);
+
+  useEffect(() => {
+    if (activePreview !== "clockStyle" && activePreview !== "clockColor") return;
     const id = window.setInterval(() => setPreviewNow(new Date()), 1000);
     return () => window.clearInterval(id);
-  }, []);
+  }, [activePreview]);
 
   const pct = (v: number) => `${Math.round(v * 100)}%`;
   const px1 = (v: number) => `${v.toFixed(1)}px`;
@@ -227,27 +266,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
 
       {tab === "general" ? (
         <div className="settings-body">
-          {/* Sticky live preview of clock style, color, locale & UI text font */}
-          <div className="settings-preview-sticky">
-            <div className="settings-preview-pill">
-              <div className="settings-preview-clock">
-                <PixelClock
-                  date={previewNow}
-                  locale={locale}
-                  colorPreset={clockColor}
-                  clockStyle={clockStyle}
-                />
-              </div>
-              <div
-                className="settings-preview-text"
-                style={{ fontFamily: UI_FONT_STACKS[uiFont] }}
-              >
-                <span className="settings-preview-title">{t.previewSampleTitle}</span>
-                <span className="settings-preview-sub">{t.previewSampleSub}</span>
-              </div>
-            </div>
-          </div>
-
           {/* Appearance group */}
           <div className="settings-group">
             <div className="settings-group-title">{t.sectionAppearance}</div>
@@ -321,12 +339,38 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       key={id}
                       type="button"
                       className={`settings-chip ${clockStyle === id ? "active" : ""}`}
-                      onClick={() => onClockStyleChange(id)}
+                      onClick={() => {
+                        onClockStyleChange(id);
+                        showPreview("clockStyle");
+                      }}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
+                <AnimatePresence initial={false}>
+                  {activePreview === "clockStyle" && (
+                    <motion.div
+                      key="preview-clock-style"
+                      className="settings-inline-preview"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <div className="settings-preview-pill">
+                        <div className="settings-preview-clock">
+                          <PixelClock
+                            date={previewNow}
+                            locale={locale}
+                            colorPreset={clockColor}
+                            clockStyle={clockStyle}
+                          />
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               <div className="settings-row settings-row-stacked">
@@ -351,32 +395,89 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       type="button"
                       className={`settings-chip ${uiFont === id ? "active" : ""}`}
                       style={{ fontFamily: UI_FONT_STACKS[id] }}
-                      onClick={() => onUiFontChange(id)}
+                      onClick={() => {
+                        onUiFontChange(id);
+                        showPreview("uiFont");
+                      }}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
+                <AnimatePresence initial={false}>
+                  {activePreview === "uiFont" && (
+                    <motion.div
+                      key="preview-ui-font"
+                      className="settings-inline-preview"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <div className="settings-preview-pill">
+                        <div
+                          className="settings-preview-text is-standalone"
+                          style={{ fontFamily: UI_FONT_STACKS[uiFont] }}
+                        >
+                          <span className="settings-preview-title">
+                            {t.previewSampleTitle}
+                          </span>
+                          <span className="settings-preview-sub">
+                            {t.previewSampleSub}
+                          </span>
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
-              <div className="settings-row">
-                <div className="settings-label-wrap">
-                  <Palette size={12} className="settings-row-ico" />
-                  <span className="settings-label">{t.clockColor}</span>
+              <div className="settings-row settings-row-stacked settings-row-compact-stack">
+                <div className="settings-row-top">
+                  <div className="settings-label-wrap">
+                    <Palette size={12} className="settings-row-ico" />
+                    <span className="settings-label">{t.clockColor}</span>
+                  </div>
+                  <div className="color-swatch-row">
+                    {CLOCK_PALETTE_LIST.map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        className={`color-swatch ${clockColor === p.id ? "active" : ""}`}
+                        style={{ background: p.swatch }}
+                        onClick={() => {
+                          onClockColorChange(p.id);
+                          showPreview("clockColor");
+                        }}
+                        title={p.id}
+                        aria-label={p.id}
+                      />
+                    ))}
+                  </div>
                 </div>
-                <div className="color-swatch-row">
-                  {CLOCK_PALETTE_LIST.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      className={`color-swatch ${clockColor === p.id ? "active" : ""}`}
-                      style={{ background: p.swatch }}
-                      onClick={() => onClockColorChange(p.id)}
-                      title={p.id}
-                      aria-label={p.id}
-                    />
-                  ))}
-                </div>
+                <AnimatePresence initial={false}>
+                  {activePreview === "clockColor" && (
+                    <motion.div
+                      key="preview-clock-color"
+                      className="settings-inline-preview"
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <div className="settings-preview-pill">
+                        <div className="settings-preview-clock">
+                          <PixelClock
+                            date={previewNow}
+                            locale={locale}
+                            colorPreset={clockColor}
+                            clockStyle={clockStyle}
+                          />
+                        </div>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
 
               <div className="settings-row">
