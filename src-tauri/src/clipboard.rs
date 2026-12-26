@@ -4,10 +4,13 @@ use std::sync::{
     Arc, Mutex,
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::{AppHandle, Emitter, Manager};
+#[cfg(windows)]
+use tauri::Manager;
+use tauri::{AppHandle, Emitter};
 
 const MAX_HISTORY_ITEMS: usize = 25;
 const MAX_TEXT_BYTES: usize = 64 * 1024;
+#[cfg(windows)]
 const CF_UNICODETEXT: u32 = 13;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -250,6 +253,50 @@ fn read_unix_clipboard_text() -> Option<String> {
     None
 }
 
+/// Returns `true` when the current Windows clipboard carries privacy/sensitive marker formats
+/// set by password managers (Bitwarden, 1Password, KeePass, Windows Passwords, etc.).
+#[cfg(windows)]
+unsafe fn is_sensitive_clipboard_content() -> bool {
+    use windows::core::w;
+    use windows::Win32::Foundation::HGLOBAL;
+    use windows::Win32::System::DataExchange::{
+        GetClipboardData, IsClipboardFormatAvailable, RegisterClipboardFormatW,
+    };
+    use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+
+    // Standard format set by modern password managers to block clipboard monitors
+    let exclude_fmt = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+    if exclude_fmt != 0 && IsClipboardFormatAvailable(exclude_fmt).is_ok() {
+        return true;
+    }
+
+    // Legacy format set by KeePass / password managers
+    let ignore_fmt = RegisterClipboardFormatW(w!("Clipboard Viewer Ignore"));
+    if ignore_fmt != 0 && IsClipboardFormatAvailable(ignore_fmt).is_ok() {
+        return true;
+    }
+
+    // Windows 10/11 Clipboard History opt-out flag (DWORD == 0 means do not record)
+    let history_fmt = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
+    if history_fmt != 0 && IsClipboardFormatAvailable(history_fmt).is_ok() {
+        if let Ok(handle) = GetClipboardData(history_fmt) {
+            let hglobal = HGLOBAL(handle.0);
+            if GlobalSize(hglobal) >= 4 {
+                let ptr = GlobalLock(hglobal) as *const u32;
+                if !ptr.is_null() {
+                    let allow = *ptr;
+                    let _ = GlobalUnlock(hglobal);
+                    if allow == 0 {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    false
+}
+
 #[cfg(windows)]
 fn read_clipboard_text() -> Option<String> {
     use windows::Win32::Foundation::{HGLOBAL, HWND};
@@ -267,6 +314,10 @@ fn read_clipboard_text() -> Option<String> {
         }
 
         let result = (|| -> Option<String> {
+            // Respect password manager opt-out markers before reading clipboard text
+            if is_sensitive_clipboard_content() {
+                return None;
+            }
             let handle = GetClipboardData(CF_UNICODETEXT).ok()?;
             let hglobal = HGLOBAL(handle.0);
             let byte_size = GlobalSize(hglobal);
