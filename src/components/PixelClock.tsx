@@ -8,6 +8,8 @@ export interface ClockPalette {
   accent: string;
   glow: string;
   swatch: string;
+  rgb: [number, number, number];
+  rgbSecondary: [number, number, number];
 }
 
 export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
@@ -17,6 +19,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "#7dd3fc",
     glow: "rgba(125, 211, 252, 0.55)",
     swatch: "#7dd3fc",
+    rgb: [125, 211, 252],
+    rgbSecondary: [56, 189, 248],
   },
   emerald: {
     id: "emerald",
@@ -24,6 +28,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "#34d399",
     glow: "rgba(52, 211, 153, 0.55)",
     swatch: "#34d399",
+    rgb: [52, 211, 153],
+    rgbSecondary: [16, 185, 129],
   },
   amber: {
     id: "amber",
@@ -31,6 +37,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "#fb923c",
     glow: "rgba(251, 146, 60, 0.55)",
     swatch: "#fb923c",
+    rgb: [251, 146, 60],
+    rgbSecondary: [245, 158, 11],
   },
   rose: {
     id: "rose",
@@ -38,6 +46,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "#fb7185",
     glow: "rgba(251, 113, 133, 0.55)",
     swatch: "#fb7185",
+    rgb: [251, 113, 133],
+    rgbSecondary: [244, 63, 94],
   },
   violet: {
     id: "violet",
@@ -45,6 +55,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "#c084fc",
     glow: "rgba(192, 132, 252, 0.55)",
     swatch: "#c084fc",
+    rgb: [192, 132, 252],
+    rgbSecondary: [168, 85, 247],
   },
   mono: {
     id: "mono",
@@ -52,6 +64,8 @@ export const CLOCK_PALETTES: Record<ClockColorPreset, ClockPalette> = {
     accent: "rgba(255, 255, 255, 0.72)",
     glow: "rgba(255, 255, 255, 0.35)",
     swatch: "#e5e7eb",
+    rgb: [229, 231, 235],
+    rgbSecondary: [186, 192, 204],
   },
 };
 

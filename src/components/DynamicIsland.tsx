@@ -53,7 +53,7 @@ import { ClipboardPanel } from "./ClipboardPanel";
 import { DevPortsPanel } from "./DevPortsPanel";
 import { MediaControls } from "./MediaControls";
 import { MtaSharePanel } from "./MtaSharePanel";
-import { PixelClock, PixelCountdown } from "./PixelClock";
+import { CLOCK_PALETTES, PixelClock, PixelCountdown } from "./PixelClock";
 import { PomodoroPanel } from "./PomodoroPanel";
 import { SettingsPanel } from "./SettingsPanel";
 import { ShelfPanel } from "./ShelfPanel";
@@ -1209,6 +1209,9 @@ export const DynamicIsland: React.FC = () => {
 
   const [r, g, b] = media.accentColor;
   const [r2, g2, b2] = media.accentSecondary;
+  const accentPalette = CLOCK_PALETTES[clockColor] ?? CLOCK_PALETTES.ice;
+  const [ar, ag, ab] = accentPalette.rgb;
+  const [ar2, ag2, ab2] = accentPalette.rgbSecondary;
   const progressPct =
     media.durationSecs > 0
       ? Math.max(0, Math.min(100, (elapsedSecs / media.durationSecs) * 100))
@@ -2081,8 +2084,8 @@ export const DynamicIsland: React.FC = () => {
                     <AudioVisualizer
                       levels={levels}
                       isPlaying={media.isPlaying}
-                      color={media.accentColor}
-                      secondaryColor={media.accentSecondary}
+                      color={accentPalette.rgb}
+                      secondaryColor={accentPalette.rgbSecondary}
                       size="sm"
                     />
                   </div>
@@ -2153,8 +2156,8 @@ export const DynamicIsland: React.FC = () => {
                     <AudioVisualizer
                       levels={levels}
                       isPlaying={media.isPlaying}
-                      color={media.accentColor}
-                      secondaryColor={media.accentSecondary}
+                      color={accentPalette.rgb}
+                      secondaryColor={accentPalette.rgbSecondary}
                       size="md"
                     />
                   </div>
@@ -2342,8 +2345,8 @@ export const DynamicIsland: React.FC = () => {
                       <AudioVisualizer
                         levels={levels}
                         isPlaying={media.isPlaying}
-                        color={media.accentColor}
-                        secondaryColor={media.accentSecondary}
+                        color={accentPalette.rgb}
+                        secondaryColor={accentPalette.rgbSecondary}
                         size="md"
                       />
                     </div>
@@ -2365,7 +2368,7 @@ export const DynamicIsland: React.FC = () => {
                         className="progress-fill"
                         style={{
                           width: `${progressPct}%`,
-                          background: `linear-gradient(90deg, rgba(${r}, ${g}, ${b}, 0.95), rgba(${r2}, ${g2}, ${b2}, 1))`,
+                          background: `linear-gradient(90deg, rgba(${ar}, ${ag}, ${ab}, 0.95), rgba(${ar2}, ${ag2}, ${ab2}, 1))`,
                         }}
                       />
                     </div>
@@ -2381,7 +2384,7 @@ export const DynamicIsland: React.FC = () => {
                     canPlayPause={media.canPlayPause}
                     canNext={media.canNext}
                     canPrevious={media.canPrevious}
-                    accentColor={media.accentColor}
+                    accentColor={accentPalette.rgb}
                     onPlayPause={() => invoke("media_play_pause").catch(() => {})}
                     onNext={() => invoke("media_next").catch(() => {})}
                     onPrevious={() => invoke("media_previous").catch(() => {})}

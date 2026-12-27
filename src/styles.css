@@ -2054,6 +2054,33 @@ textarea {
   min-height: 22px;
 }
 
+.settings-preview-accent-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-height: 24px;
+}
+
+.settings-preview-divider {
+  width: 1px;
+  height: 15px;
+  background: rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+}
+
+.settings-preview-play-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #09100c;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+}
+
 .settings-preview-text {
   width: 100%;
   display: flex;

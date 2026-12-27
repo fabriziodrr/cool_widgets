@@ -11,6 +11,7 @@ import {
   MonitorOff,
   MoveHorizontal,
   Palette,
+  Play,
   Power,
   RotateCcw,
   Sparkles,
@@ -30,7 +31,8 @@ import {
   UI_FONT_STACKS,
   UiFontPreset,
 } from "../types/media";
-import { CLOCK_PALETTE_LIST, PixelClock } from "./PixelClock";
+import { AudioVisualizer } from "./AudioVisualizer";
+import { CLOCK_PALETTES, CLOCK_PALETTE_LIST, PixelClock } from "./PixelClock";
 
 const GLASS_TINT_SWATCHES = [
   "#141822",
@@ -163,6 +165,8 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onClose,
 }) => {
   const t = TRANSLATIONS[locale].settings;
+  const activePalette = CLOCK_PALETTES[clockColor] ?? CLOCK_PALETTES.ice;
+  const [ar, ag, ab] = activePalette.rgb;
   const [tab, setTab] = useState<"general" | "glass">("general");
   const [previewNow, setPreviewNow] = useState(() => new Date());
   const [activePreview, setActivePreview] = useState<
@@ -466,13 +470,29 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
                       transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                     >
                       <div className="settings-preview-pill">
-                        <div className="settings-preview-clock">
+                        <div className="settings-preview-accent-row">
                           <PixelClock
                             date={previewNow}
                             locale={locale}
                             colorPreset={clockColor}
                             clockStyle={clockStyle}
+                            mini
                           />
+                          <span className="settings-preview-divider" aria-hidden="true" />
+                          <AudioVisualizer
+                            levels={[]}
+                            isPlaying
+                            color={activePalette.rgb}
+                            secondaryColor={activePalette.rgbSecondary}
+                            size="sm"
+                          />
+                          <span
+                            className="settings-preview-play-btn"
+                            style={{ background: `rgb(${ar}, ${ag}, ${ab})` }}
+                            aria-hidden="true"
+                          >
+                            <Play size={10} fill="currentColor" strokeWidth={2.2} style={{ marginLeft: "1px" }} />
+                          </span>
                         </div>
                       </div>
                     </motion.div>
