@@ -126,6 +126,40 @@ const SPRING_CONFIG = {
   mass: 0.84,
 };
 
+const MINI_CLOCK_WIDTH: Record<ClockStyle, number> = {
+  pixel: 78,
+  dots: 78,
+  segment: 72,
+  minimal: 62,
+  mono: 68,
+  serif: 64,
+  thin: 62,
+};
+
+let textMeasureCtx: CanvasRenderingContext2D | null | undefined;
+
+function measureTextWidth(
+  text: string,
+  fontFamily: string,
+  sizePx: number,
+  weight = 600
+): number {
+  if (!text) return 0;
+  try {
+    if (textMeasureCtx === undefined) {
+      const canvas = document.createElement("canvas");
+      textMeasureCtx = canvas.getContext("2d");
+    }
+    if (textMeasureCtx) {
+      textMeasureCtx.font = `${weight} ${sizePx}px ${fontFamily}`;
+      return Math.ceil(textMeasureCtx.measureText(text).width);
+    }
+  } catch {
+    // Fallback if canvas context is unavailable
+  }
+  return Math.ceil(text.length * sizePx * 0.58);
+}
+
 function formatTime(secs: number): string {
   if (!Number.isFinite(secs) || secs < 0) return "0:00";
   const whole = Math.floor(secs);
@@ -1034,14 +1068,27 @@ export const DynamicIsland: React.FC = () => {
   const baseDims = DIMENSIONS[mode];
   const hasPrivacyDot = privacy.micActive || privacy.camActive;
   const hasRunningMiniTimer = timerRunning && timerRemainingSecs > 0;
+  const activeFontStack = UI_FONT_STACKS[uiFont];
+  const miniClockW =
+    (MINI_CLOCK_WIDTH[clockStyle] ?? 78) + (locale === "en" ? 18 : 0);
+
+  let computedBaseWidth = baseDims.width;
+  if (mode === "compact") {
+    const titleW = measureTextWidth(media.title, activeFontStack, 12, 600);
+    // padL(8) + art(24) + gap(8) + gap(8) + viz(26) + gap(9) + div(1) + gap(9) + clock + padR(12) + buf(6)
+    const chromeW = 111 + miniClockW;
+    computedBaseWidth = Math.max(198, Math.min(356, chromeW + titleW));
+  } else if (mode === "announce") {
+    const titleW = measureTextWidth(media.title, activeFontStack, 12.5, 650);
+    const artistW = measureTextWidth(media.artist, activeFontStack, 11, 400);
+    const metaW = Math.max(titleW, artistW);
+    // padL(9) + art(32) + gap(10) + gap(10) + viz(31) + gap(10) + div(1) + gap(10) + clock + padR(14) + buf(8)
+    const chromeW = 135 + miniClockW;
+    computedBaseWidth = Math.max(248, Math.min(414, chromeW + metaW));
+  }
+
   let extraWidth = 0;
-  if (
-    locale === "en" &&
-    (mode === "idle" ||
-      mode === "idle-hover" ||
-      mode === "compact" ||
-      mode === "announce")
-  ) {
+  if (locale === "en" && (mode === "idle" || mode === "idle-hover")) {
     extraWidth += 18;
   }
   if (mode === "idle" && hasRunningMiniTimer) {
@@ -1053,9 +1100,10 @@ export const DynamicIsland: React.FC = () => {
   if ((mode === "idle" || mode === "compact") && hasPrivacyDot) {
     extraWidth += privacy.micActive && privacy.camActive ? 22 : 14;
   }
+  const finalWidth = Math.min(444, computedBaseWidth + extraWidth);
   const dims =
-    extraWidth > 0
-      ? { ...baseDims, width: Math.min(444, baseDims.width + extraWidth) }
+    finalWidth !== baseDims.width
+      ? { ...baseDims, width: finalWidth }
       : baseDims;
   const hidden = fullscreenHidden || userHidden;
   const t = TRANSLATIONS[locale];
@@ -2075,39 +2123,41 @@ export const DynamicIsland: React.FC = () => {
                   animate={{ opacity: 1, scale: 1 }}
                   transition={{ duration: 0.2 }}
                 >
-                  <div className="announce-art-wrap">
-                    {media.artworkDataUrl ? (
-                      <motion.img
-                        key={media.trackId}
-                        src={media.artworkDataUrl}
-                        alt={media.title}
-                        className="announce-art"
-                        initial={{ scale: 0.7, opacity: 0 }}
-                        animate={{ scale: 1, opacity: 1 }}
-                        transition={{ type: "spring", stiffness: 420, damping: 24 }}
-                      />
-                    ) : (
-                      <div className="announce-art-fallback">
-                        <Disc3 size={17} />
-                      </div>
-                    )}
-                    {media.isSpotify && <span className="compact-spotify-dot" />}
-                  </div>
+                  <div className="announce-media-side">
+                    <div className="announce-art-wrap">
+                      {media.artworkDataUrl ? (
+                        <motion.img
+                          key={media.trackId}
+                          src={media.artworkDataUrl}
+                          alt={media.title}
+                          className="announce-art"
+                          initial={{ scale: 0.7, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          transition={{ type: "spring", stiffness: 420, damping: 24 }}
+                        />
+                      ) : (
+                        <div className="announce-art-fallback">
+                          <Disc3 size={17} />
+                        </div>
+                      )}
+                      {media.isSpotify && <span className="compact-spotify-dot" />}
+                    </div>
 
-                  <div className="announce-meta">
-                    <div className="announce-title">{media.title}</div>
-                    {media.artist && (
-                      <div className="announce-artist">{media.artist}</div>
-                    )}
-                  </div>
+                    <div className="announce-meta">
+                      <div className="announce-title">{media.title}</div>
+                      {media.artist && (
+                        <div className="announce-artist">{media.artist}</div>
+                      )}
+                    </div>
 
-                  <AudioVisualizer
-                    levels={levels}
-                    isPlaying={media.isPlaying}
-                    color={media.accentColor}
-                    secondaryColor={media.accentSecondary}
-                    size="md"
-                  />
+                    <AudioVisualizer
+                      levels={levels}
+                      isPlaying={media.isPlaying}
+                      color={media.accentColor}
+                      secondaryColor={media.accentSecondary}
+                      size="md"
+                    />
+                  </div>
 
                   <span className="compact-clock-divider" aria-hidden="true" />
 

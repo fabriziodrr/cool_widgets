@@ -627,18 +627,18 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
   height: 100%;
-  padding: 0 13px 0 8px;
+  padding: 0 12px 0 8px;
 }
 
 .compact-media-side {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
 }
 
 .compact-clock-divider {
@@ -686,7 +686,7 @@ textarea {
 }
 
 .compact-title {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: 12px;
   font-weight: 600;
@@ -701,10 +701,19 @@ textarea {
 .view-announce {
   display: flex;
   align-items: center;
-  gap: 11px;
+  justify-content: space-between;
+  gap: 10px;
   width: 100%;
   height: 100%;
   padding: 0 14px 0 9px;
+}
+
+.announce-media-side {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .announce-art-wrap {
@@ -733,7 +742,7 @@ textarea {
 }
 
 .announce-meta {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2369,43 +2378,68 @@ textarea {
   transform: scale(0.9);
 }
 
-/* Audio visualizer bars */
+/* Audio visualizer symmetric acoustic waveform */
 .visualizer {
   display: inline-flex;
-  align-items: flex-end;
+  align-items: center;
   flex-shrink: 0;
 }
 
 .visualizer-bar {
   display: block;
+  height: 100%;
   border-radius: 999px;
-  transition: height 0.07s ease-out, opacity 0.2s ease;
+  transform-origin: center;
+  will-change: transform;
+  transition: transform 65ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
 }
 
-@keyframes vizPulse {
+@keyframes vizWave {
   0%,
   100% {
-    height: 22%;
+    transform: scaleY(0.2);
   }
-  50% {
-    height: 92%;
+  30% {
+    transform: scaleY(0.92);
+  }
+  60% {
+    transform: scaleY(0.38);
+  }
+  80% {
+    transform: scaleY(0.76);
+  }
+}
+
+@keyframes vizWaveEdge {
+  0%,
+  100% {
+    transform: scaleY(0.18);
+  }
+  45% {
+    transform: scaleY(0.66);
+  }
+  75% {
+    transform: scaleY(0.32);
   }
 }
 
 .visualizer-fallback-0 {
-  animation: vizPulse 0.68s ease-in-out infinite 0.05s;
+  animation: vizWaveEdge 0.86s ease-in-out infinite 0.04s;
 }
 .visualizer-fallback-1 {
-  animation: vizPulse 0.54s ease-in-out infinite 0.2s;
+  animation: vizWave 0.72s ease-in-out infinite 0.16s;
 }
 .visualizer-fallback-2 {
-  animation: vizPulse 0.62s ease-in-out infinite 0.1s;
+  animation: vizWave 0.64s ease-in-out infinite 0.08s;
 }
 .visualizer-fallback-3 {
-  animation: vizPulse 0.58s ease-in-out infinite 0.3s;
+  animation: vizWave 0.68s ease-in-out infinite 0.24s;
 }
 .visualizer-fallback-4 {
-  animation: vizPulse 0.72s ease-in-out infinite 0.15s;
+  animation: vizWave 0.76s ease-in-out infinite 0.12s;
+}
+.visualizer-fallback-5 {
+  animation: vizWaveEdge 0.88s ease-in-out infinite 0.28s;
 }
 
 
