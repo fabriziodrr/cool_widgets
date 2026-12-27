@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
 
-/// Noisy OS / desktop background daemons excluded on all platforms
-const IGNORED_PROCESSES: &[&str] = &[
+/// Exact process names (lowercased, without `.exe`) excluded on all platforms
+const IGNORED_EXACT_PROCESSES: &[&str] = &[
     "svchost",
     "system",
     "lsass",
@@ -14,13 +14,33 @@ const IGNORED_PROCESSES: &[&str] = &[
     "wininit",
     "spoolsv",
     "dashost",
+    "adb",
+    "steam",
+    "teams",
+    "msedge",
+    "chrome",
+    "firefox",
+    "brave",
+    "opera",
+    "vivaldi",
+    "code",
+    "cursor",
+    "windsurf",
+    "obs64",
+    "obs32",
+    "parsec",
+    "sunshine",
+    "moonlight",
+];
+
+/// Unambiguous process-name substrings for noisy OS / desktop background daemons
+const IGNORED_PROCESS_SUBSTRINGS: &[&str] = &[
     "searchindexer",
+    "searchhost",
     "mdnsresponder",
     "spotify",
     "discord",
-    "steam",
     "steamwebhelper",
-    "teams",
     "ms-teams",
     "whatsapp",
     "telegram",
@@ -30,10 +50,50 @@ const IGNORED_PROCESSES: &[&str] = &[
     "cool-widgets",
     "cool_widgets",
     "language_server",
-    "crashpad_handler",
+    "crashpad",
+    "msedgewebview",
     "wslrelay",
-    "adb",
     "onedrive",
+    "dropbox",
+    "googledrive",
+    "icloud",
+    "megasync",
+    "mathworks",
+    "adobe",
+    "ccxprocess",
+    "armsvc",
+    "agmservice",
+    "agsservice",
+    "razer",
+    "corsair",
+    "icue",
+    "lghub",
+    "armourycrate",
+    "nvcontainer",
+    "nvdisplay",
+    "amdrsserv",
+    "epicgames",
+    "riotclient",
+    "battle.net",
+    "eadesktop",
+    "galaxyclient",
+    "gamingservices",
+    "tailscaled",
+    "zerotier",
+    "warp-svc",
+    "nordvpn",
+    "protonvpn",
+    "anydesk",
+    "teamviewer",
+    "rustdesk",
+    "streamdeck",
+    "rustyfiles",
+    "powertoys",
+    "officeclicktorun",
+    "phoneexperiencehost",
+    "msmpeng",
+    "applemobiledeviceservice",
+    "bonjour",
     // macOS / Linux background services
     "controlcenter",
     "rapportd",
@@ -50,7 +110,53 @@ const IGNORED_PROCESSES: &[&str] = &[
 ];
 
 fn is_ignored_process(lower: &str) -> bool {
-    IGNORED_PROCESSES.iter().any(|bad| lower.contains(bad))
+    IGNORED_EXACT_PROCESSES.contains(&lower)
+        || IGNORED_PROCESS_SUBSTRINGS
+            .iter()
+            .any(|bad| lower.contains(bad))
+}
+
+/// Well-known local developer HTTP/API port bands allowed for custom compiled servers
+/// whose binary name is not a recognized runtime (e.g. a compiled Go/Rust binary).
+fn is_common_dev_port(port: u16) -> bool {
+    matches!(
+        port,
+        80 | 443
+            | 1313
+            | 1420
+            | 2368
+            | 3000..=3099
+            | 4000..=4399
+            | 5000..=5199
+            | 6006
+            | 7000..=7099
+            | 8000..=8199
+            | 8443
+            | 8888
+            | 9000..=9099
+    )
+}
+
+/// Returns `Some(label)` if `(proc_name, port)` should appear in the Dev Ports list.
+fn filter_and_label_port(proc_name: &str, port: u16) -> Option<String> {
+    if port < 80 || port >= 49152 || matches!(port, 135 | 139 | 445) {
+        return None;
+    }
+    if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
+        return None;
+    }
+
+    let lower = proc_name.to_lowercase();
+    if is_ignored_process(&lower) {
+        return None;
+    }
+
+    let (is_known_dev, label) = classify_dev_process(&lower, port);
+    if !is_known_dev && !is_common_dev_port(port) {
+        return None;
+    }
+
+    Some(label)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -190,32 +296,16 @@ fn maybe_insert_port(
     own_pid: u32,
     address: String,
 ) {
-    // Skip privileged/system low ports, ephemeral ports, and our own Tauri dev Vite server (1420/1421)
-    if pid <= 4 || pid == own_pid || port < 80 || port >= 49152 {
-        return;
-    }
-    if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
-        return;
-    }
-    if map.contains_key(&port) {
+    if pid <= 4 || pid == own_pid || port < 80 || port >= 49152 || map.contains_key(&port) {
         return;
     }
 
     let Some(proc_name) = lookup_process_name(pid) else {
         return;
     };
-    let lower = proc_name.to_lowercase();
-
-    // Filter out noisy OS / desktop background daemons
-    if is_ignored_process(&lower) {
+    let Some(label) = filter_and_label_port(&proc_name, port) else {
         return;
-    }
-
-    // Prioritize recognizable dev runtimes & well-known dev port ranges
-    let (is_known_dev, label) = classify_dev_process(&lower, port);
-    if !is_known_dev && !(1024..=10000).contains(&port) {
-        return;
-    }
+    };
 
     map.insert(
         port,
@@ -261,7 +351,14 @@ fn lookup_process_name(pid: u32) -> Option<String> {
 }
 
 fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
-    if lower == "node" || lower.contains("node") {
+    if lower == "node"
+        || lower == "nodejs"
+        || lower.starts_with("node-")
+        || lower == "vite"
+        || lower == "tsx"
+        || lower == "esbuild"
+        || lower == "next-server"
+    {
         let tag = match port {
             1420 => "Vite · Tauri",
             5173..=5179 => "Vite",
@@ -273,7 +370,7 @@ fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
         };
         return (true, tag.into());
     }
-    if lower == "bun" || lower.contains("bun") {
+    if lower == "bun" || lower == "bunx" {
         return (true, "Bun".into());
     }
     if lower == "deno" {
@@ -282,10 +379,10 @@ fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
     if lower.starts_with("python") || lower.contains("uvicorn") || lower.contains("gunicorn") {
         return (true, "Python".into());
     }
-    if lower.contains("cargo") || lower.contains("rustc") {
+    if lower == "cargo" || lower == "rustc" || lower == "trunk" || lower == "dx" {
         return (true, "Rust".into());
     }
-    if lower == "go" || lower.contains("air") {
+    if lower == "go" || lower == "air" {
         return (true, "Go".into());
     }
     if lower == "java" || lower == "javaw" {
@@ -294,11 +391,17 @@ fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
     if lower == "dotnet" {
         return (true, ".NET".into());
     }
-    if lower == "php" {
+    if lower == "php" || lower == "php-fpm" {
         return (true, "PHP".into());
     }
-    if lower == "ruby" {
+    if lower == "ruby" || lower == "puma" {
         return (true, "Ruby".into());
+    }
+    if lower == "hugo" {
+        return (true, "Hugo".into());
+    }
+    if lower == "beam" || lower == "beam.smp" || lower == "mix" {
+        return (true, "Elixir / Erlang".into());
     }
     if lower.contains("postgres") {
         return (true, "PostgreSQL".into());
@@ -312,10 +415,30 @@ fn classify_dev_process(lower: &str, port: u16) -> (bool, String) {
     if lower.contains("mongod") {
         return (true, "MongoDB".into());
     }
+    if lower == "ollama" {
+        return (true, "Ollama".into());
+    }
+    if lower == "minio" {
+        return (true, "MinIO".into());
+    }
+    if lower == "mailpit" || lower == "mailhog" {
+        return (true, "Mail Dev".into());
+    }
+    if lower == "meilisearch" {
+        return (true, "Meilisearch".into());
+    }
+    if lower == "qdrant" {
+        return (true, "Qdrant".into());
+    }
     if lower.contains("docker") || lower.contains("com.docker") {
         return (true, "Docker".into());
     }
-    if lower.contains("nginx") || lower.contains("caddy") {
+    if lower.contains("nginx")
+        || lower.contains("caddy")
+        || lower == "traefik"
+        || lower == "httpd"
+        || lower.starts_with("apache")
+    {
         return (true, "Proxy".into());
     }
     (false, "Local Server".into())
@@ -435,20 +558,12 @@ fn insert_unix_port(
     proc_name: String,
     address: String,
 ) {
-    if port < 80 || port >= 49152 || port == 135 || port == 445 || map.contains_key(&port) {
+    if map.contains_key(&port) {
         return;
     }
-    if cfg!(debug_assertions) && (port == 1420 || port == 1421) {
+    let Some(label) = filter_and_label_port(&proc_name, port) else {
         return;
-    }
-    let lower = proc_name.to_lowercase();
-    if is_ignored_process(&lower) {
-        return;
-    }
-    let (is_known_dev, label) = classify_dev_process(&lower, port);
-    if !is_known_dev && !(1024..=10000).contains(&port) {
-        return;
-    }
+    };
     map.insert(
         port,
         DevPortEntry {
@@ -502,4 +617,43 @@ pub fn kill_process_by_pid(pid: u32) -> bool {
         .status()
         .map(|s| s.success())
         .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filters_proprietary_background_daemons() {
+        assert_eq!(filter_and_label_port("MathWorksServiceHost", 2680), None);
+        assert_eq!(filter_and_label_port("MathWorksServiceHost", 3000), None);
+        assert_eq!(filter_and_label_port("OneDrive.Sync.Service", 42050), None);
+        assert_eq!(filter_and_label_port("SpotifyLauncher", 53066), None);
+        assert_eq!(filter_and_label_port("msedgewebview2", 9222), None);
+        assert_eq!(filter_and_label_port("cool-widgets-portable-x64", 3000), None);
+        assert_eq!(filter_and_label_port("CorsairService", 5000), None);
+        assert_eq!(filter_and_label_port("RandomVendorHelper", 2680), None);
+    }
+
+    #[test]
+    fn detects_real_dev_servers() {
+        assert_eq!(filter_and_label_port("node", 5173).as_deref(), Some("Vite"));
+        assert_eq!(
+            filter_and_label_port("node", 3000).as_deref(),
+            Some("Node / Next")
+        );
+        assert_eq!(
+            filter_and_label_port("python3", 8000).as_deref(),
+            Some("Python")
+        );
+        assert_eq!(
+            filter_and_label_port("ollama", 11434).as_deref(),
+            Some("Ollama")
+        );
+        assert_eq!(filter_and_label_port("air", 8080).as_deref(), Some("Go"));
+        assert_eq!(
+            filter_and_label_port("my-rust-api", 8080).as_deref(),
+            Some("Local Server")
+        );
+    }
 }
