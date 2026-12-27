@@ -36,7 +36,7 @@ Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, na
 - **Animated 5×7 Pixel Matrix Clock & Date (IT/EN)**
   - Glowing dot-matrix clock with animated seconds (`24h` in Italian, `12h AM/PM` in English), 3×5 pixel date, and **6 selectable OLED color palettes**.
 - **Built-In Settings Panel (`⚙`)**
-  - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Clock Color**, **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
+  - Configure **Language** (`Italiano` / `English`), **Theme** (`Glass` / `Solid`), **Accent Color** (shared across clock, live audio wave, and media play/pause controls), **Base Position** (`Left` / `Center` / `Right`), **Notification Duration**, **Hide Windows Popups**, **Hide in Fullscreen**, and **Start with Windows**.
 - **Chinese ROM Phone Sharing (Mutual Transmission Alliance / MTA)**
   - Native Windows 11 **BLE Active Discovery** (`0x3331` / `0x01XX` / `0xFFFF`) + **BLE GATT (`0x9955`)** + **ECDH P-256 / AES-256-CTR** + **Wi-Fi Direct Autonomous Group Owner** + embedded **HTTP/WebSocket** transfer server for **Xiaomi (HyperOS/MIUI), OPPO (ColorOS), vivo (OriginOS), OnePlus, Realme, Honor, Meizu, and ZTE**.
 - **4-Zone Drop Bar: Quick Share (Android), Mi/OPPO/vivo (MTA), Nearby PC / AirDrop & File Shelf (`📦`)**
@@ -45,7 +45,7 @@ Built with **Rust**, **Tauri v2**, **WebGL2**, and **React** — lightweight, na
   - Native OLE drag-out (`SHDoDragDrop`), direct open/reveal, and `CF_HDROP` copy from File Shelf directly into **RustyFiles**, File Explorer, Discord, Mail, or Desktop.
 - **Real WebGL2 Liquid Glass + 7 Clock Styles & 7 UI Fonts**
   - Real-time physical refraction powered by `bilalgursen/liquid-glass` with live desktop backdrop capture (`WDA_EXCLUDEFROMCAPTURE`) and 35+ optical controls in Settings, plus matte **Solid** theme.
-  - 7 clock styles (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), 7 UI text fonts, 6 OLED palettes, and a live sticky preview inside Settings.
+  - 7 clock styles (`Pixel`, `Dots`, `7-Seg`, `Clean`, `Mono`, `Serif`, `Thin`), 7 UI text fonts, 6 OLED accent palettes, and on-demand inline previews inside Settings.
 - **Dev Ports Monitor (`>_`)**
   - Reads active local TCP listeners natively via Win32 `GetExtendedTcpTable` (Vite, Next.js, Node, Python, Rust, Docker, Postgres, etc.) — click to open `http://localhost:<port>` or stop the process with 1 click.
 - **Instant Drag & Drop to Android via Quick Share**
@@ -115,7 +115,7 @@ cool_widgets/
 │       ├── DevPortsPanel.tsx         # Local TCP server monitor (open, copy URL, stop)
 │       ├── PomodoroPanel.tsx         # Focus timer with presets & countdown
 │       ├── PixelClock.tsx            # 7 clock styles, 6 OLED palettes & countdown
-│       ├── AudioVisualizer.tsx       # 5-band live equalizer bars
+│       ├── AudioVisualizer.tsx       # 6-bar symmetric live acoustic waveform
 │       ├── MediaControls.tsx         # Play/Pause/Prev/Next controls
 │       ├── AppIcon.tsx               # Dedicated SVG app brand icons
 │       └── liquid-glass/             # WebGL2 physical refraction shader engine
@@ -148,9 +148,9 @@ cool_widgets/
 
 Grab the latest pre-built installers for **Windows**, **macOS**, and **Linux** from **[GitHub Releases](https://github.com/fabriziodrr/cool_widgets/releases/latest)**:
 
-- **Windows**: `Cool Widgets_0.4.0_x64-setup.exe` (NSIS installer — recommended), `Cool Widgets_0.4.0_x64_en-US.msi` (MSI installer), `cool-widgets-portable-x64.exe` (portable)
-- **macOS**: `Cool Widgets_0.4.0_aarch64.dmg`
-- **Linux**: `Cool Widgets_0.4.0_amd64.deb` & `Cool Widgets_0.4.0_amd64.AppImage`
+- **Windows**: `Cool.Widgets_0.4.1_x64-setup.exe` (NSIS installer — recommended), `Cool.Widgets_0.4.1_x64_en-US.msi` (MSI installer), `cool-widgets-portable-x64.exe` (portable)
+- **macOS**: `Cool.Widgets_0.4.1_aarch64.dmg`
+- **Linux**: `Cool.Widgets_0.4.1_amd64.deb` & `Cool.Widgets_0.4.1_amd64.AppImage`
 
 ---
 

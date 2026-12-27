@@ -68,11 +68,11 @@ jobs:
             - **Linux**: `.deb` & `.AppImage`
 
             ### What's New in ${{ github.ref_name }}
-            - **Chinese ROM Phone Sharing (Mutual Transmission Alliance / MTA)**: native BLE active discovery + BLE GATT (`0x9955`) + ECDH P-256 / AES-256-CTR + Windows Wi-Fi Direct SoftAP + embedded HTTP/WebSocket transfer server for **Xiaomi (HyperOS/MIUI), OPPO (ColorOS), vivo (OriginOS), OnePlus, Realme, Honor, Meizu & ZTE** — accessible right from the pill, File Shelf, and System Tray
-            - **Windows 11 Nearby Sharing Fix**: dedicated click-through foreground Win32 STA host window so the official Windows Share / Nearby PCs flyout opens reliably every time
-            - **Single-Instance Guard & Clean NSIS Upgrades**: automatically replaces any older running instance on launch (`installMode: currentUser`) so you never end up with duplicate pills
-            - **Cross-Platform Support**: native backends for **Windows 11**, **macOS**, and **Linux** (`.deb` + `.AppImage`)
-            - **WebGL2 Liquid Glass**, **7 Clock Styles**, **7 UI Fonts**, **RustyFiles Integration**, **File Shelf**, **Dev Ports Monitor**, **Clipboard History (`Alt + V`)**, **Pomodoro**, **Spotify + WASAPI Visualizer**, **Volume OSD**, and **Privacy Dots**
+            - **Unified Accent Color**: selecting any of the 6 OLED accent palettes in Settings (`Accent color` / `Colore accento`) now styles the **Clock**, **Live Audio Waveform**, **Play/Pause button**, and **Media Progress Bar** together — complete with a live inline preview right under the swatches
+            - **Adaptive Media Pill & Upgraded 6-Bar Symmetric Waveform**: compact & track-change pills smoothly adapt their width to the song title length so the GPU-accelerated symmetric sound wave always sits cleanly beside the title with zero dead space
+            - **Refined Settings UX**: on-demand inline previews under Clock Style, Text Font, and Accent Color, plus pixel-aligned equal-width segmented switches across all tabs
+            - **Smarter Dev Ports Filtering**: excludes proprietary desktop daemons (`MathWorksServiceHost`, browser/WebView helpers, OEM/RGB/VPN services) and tightens unknown-process detection to standard dev port bands, plus 1-click Copy URL and 2-click Stop confirmation
+            - **MTA, Clipboard & Cross-Platform Reliability**: fixed BLE scanner/transfer lifecycle in MTA, added Windows password-manager clipboard privacy guards, dynamic IT/EN System Tray localization, Pomodoro drift/AudioContext fixes, graceful single-instance tray cleanup, and macOS/Linux build parity
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-') }}
 
